@@ -33,7 +33,7 @@ for i in mf["icons"]:
 sw = c.get("/sw.js")
 assert sw.status_code == 200 and b"fetch" in sw.data and "javascript" in sw.headers["Content-Type"]
 assert b"Klik pasang" in c.get("/").data
-assert c.get("/ikon.svg").status_code == 200
+assert c.get("/static/ikon-180.png").status_code == 200
 
 # token peserta: tanpa kode, tapi BELUM boleh bicara/mendengar
 r = c.post("/token", json={"nama": "Budi", "kanal": "MC"})

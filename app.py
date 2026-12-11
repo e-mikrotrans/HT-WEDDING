@@ -373,8 +373,7 @@ def manifest():
                     "background_color": "#0A192F", "theme_color": "#0A192F",
                     "icons": [{"src": "/static/ikon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
                               {"src": "/static/ikon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-                              {"src": "/static/ikon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
-                              {"src": "/ikon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]})
+                              {"src": "/static/ikon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]})
 
 
 @app.route("/sw.js")
@@ -385,15 +384,6 @@ def service_worker():
           "self.addEventListener('fetch',function(){});\n")
     return js, 200, {"Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-cache",
                      "Service-Worker-Allowed": "/"}
-
-
-@app.route("/ikon.svg")
-def ikon():
-    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#0A192F"/>'
-           '<circle cx="256" cy="256" r="150" fill="none" stroke="#D4AF37" stroke-width="22"/>'
-           '<path d="M256 170a40 40 0 0 1 40 40v50a40 40 0 0 1-80 0v-50a40 40 0 0 1 40-40zm-70 90a70 70 0 0 0 140 0M256 330v30" '
-           'fill="none" stroke="#D4AF37" stroke-width="18" stroke-linecap="round"/></svg>')
-    return svg, 200, {"Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400"}
 
 
 if __name__ == "__main__":
