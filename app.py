@@ -32,7 +32,7 @@ from flask import Flask, jsonify, render_template, request
 app = Flask(__name__)
 
 TTL_DETIK = 12 * 3600
-KANAL_BAWAAN = "Umum,MC,Katering,Dekorasi,Keamanan,Koordinator"
+KANAL_BAWAAN = "Umum"  # satu kanal = pilihan kanal disembunyikan; isi env KANAL untuk banyak kanal
 _TAHAN = {"Cache-Control": "no-store"}
 _PERCOBAAN = {}  # ip -> [waktu, ...]; pembatas kasar (per instance serverless)
 _GAGAL_ADMIN = {}  # ip -> [waktu kode admin salah, ...]
@@ -191,7 +191,8 @@ def token():
 
 @app.route("/admin")
 def halaman_admin():
-    return render_template("admin.html", event=_env("EVENT_NAMA", "HT Wedding"), aktif=layanan_aktif())
+    return render_template("admin.html", event=_env("EVENT_NAMA", "HT Wedding"), aktif=layanan_aktif(),
+                           banyak_kanal=len(daftar_kanal()) > 1)
 
 
 def _cek_admin():

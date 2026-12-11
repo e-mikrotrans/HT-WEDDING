@@ -29,6 +29,6 @@ Tes: `python tests/test_app.py`
 | ADMIN_KODE | ya | kode halaman `/admin`, minimal 8 karakter, hanya untuk admin |
 | EVENT_NAMA | tidak | judul di layar |
 | EVENT_ID | tidak | awalan nama ruang, huruf kecil tanpa spasi |
-| KANAL | tidak | dipisah koma, bawaan `Umum,MC,Katering,Dekorasi,Keamanan,Koordinator` |
+| KANAL | tidak | dipisah koma; bawaan `Umum` (satu kanal, pilihan kanal disembunyikan) |
 
 Ganti `ADMIN_KODE` setelah acara selesai. Satu acara = satu deployment (atau ganti `EVENT_ID`).

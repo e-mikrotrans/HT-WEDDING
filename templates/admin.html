@@ -67,7 +67,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var kode = '', timer = null, jalan = false, menungguLama = -1, nada = null, daftarKini = [];
-  var judul = document.title;
+  var judul = document.title, BANYAK = {{ 'true' if banyak_kanal else 'false' }};
 
   function simpan(v) { try { sessionStorage.setItem('htw_adm', v); } catch (e) {} }
   function baca() { try { return sessionStorage.getItem('htw_adm') || ''; } catch (e) { return ''; } }
@@ -99,8 +99,8 @@
     var el = document.createElement('div'); el.className = 'kartu';
     var isi = document.createElement('div'); isi.className = 'isi';
     var n = document.createElement('div'); n.className = 'nama'; n.textContent = o.nama;
-    var k = document.createElement('div'); k.className = 'kanal'; k.textContent = 'Kanal ' + o.kanal;
-    isi.appendChild(n); isi.appendChild(k);
+    isi.appendChild(n);
+    if (BANYAK) { var k = document.createElement('div'); k.className = 'kanal'; k.textContent = 'Kanal ' + o.kanal; isi.appendChild(k); }
     var aksi = document.createElement('div'); aksi.className = 'aksi';
     function tombol(teks, kelas, fn) {
       var b = document.createElement('button'); b.type = 'button'; b.className = 'tombol ' + kelas; b.textContent = teks;

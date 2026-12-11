@@ -47,8 +47,10 @@
   <form id="formMasuk" autocomplete="off">
     <label for="nama">Nama</label>
     <input id="nama" maxlength="30" placeholder="mis. Budi (Katering)" required>
-    <label for="kanal">Kanal</label>
-    <select id="kanal">{% for k in kanal %}<option value="{{ k }}">{{ k }}</option>{% endfor %}</select>
+    <div {% if kanal|length < 2 %}hidden{% endif %}>
+      <label for="kanal">Kanal</label>
+      <select id="kanal">{% for k in kanal %}<option value="{{ k }}">{{ k }}</option>{% endfor %}</select>
+    </div>
     <div class="catatan" style="margin:0 0 14px;text-align:left">Setelah masuk, tunggu admin menyetujui (ACC) kamu sebelum bisa bicara dan mendengar.</div>
     <div class="pesan" id="galatMasuk" hidden></div>
     <button class="tombol" id="masuk" type="submit" {% if not aktif %}disabled{% endif %}>Masuk HT</button>
@@ -90,7 +92,8 @@
   }
   function tampilGalat(teks, el) { el = el || elGalat; el.textContent = teks; el.hidden = !teks; }
   function hitung(r) { var n = 0; r.remoteParticipants.forEach(function (p) { if (p.permissions && p.permissions.canPublish) n++; }); return n; }
-  function teksSiap() { return 'Kanal ' + kanalKini + ' · ' + jumlah + ' orang lain online'; }
+  var BANYAK = {{ 'true' if kanal|length > 1 else 'false' }};
+  function teksSiap() { return (BANYAK ? 'Kanal ' + kanalKini + ' · ' : '') + jumlah + ' orang lain online'; }
   function denganBatas(janji, ms) {
     var t, habis = new Promise(function (_, tolak) { t = setTimeout(function () { tolak(new Error('waktu habis')); }, ms); });
     return Promise.race([janji, habis]).then(function (v) { clearTimeout(t); return v; }, function (e) { clearTimeout(t); throw e; });
@@ -172,7 +175,7 @@
     tampilGalat('', $('galatMasuk')); tampilGalat(''); $('masuk').disabled = true;
     var langkah = 'token';
     ambilToken(nama, kanal).then(function (d) {
-      kanalKini = d.kanal; tampil(false); elSub.textContent = nama + ' · ' + kanalKini; ubahStatus('menyambung', 'Menyambung…');
+      kanalKini = d.kanal; tampil(false); elSub.textContent = BANYAK ? nama + ' · ' + kanalKini : nama; ubahStatus('menyambung', 'Menyambung…');
       langkah = 'mikrofon';
       return LK.createLocalAudioTrack({ echoCancellation: true, noiseSuppression: true, autoGainControl: true })
         .then(function (t) { track = t; return t.mute(); })
