@@ -5,12 +5,14 @@ Suara lewat LiveKit Cloud (WebRTC). Tahan tombol = bicara, lepas = mendengar.
 Tanpa database dan tanpa kode untuk panitia: siapa pun yang punya link boleh MASUK,
 tetapi baru bisa bicara dan mendengar setelah di-ACC admin lewat halaman /admin.
 Status ACC disimpan di LiveKit sendiri (izin peserta), jadi tidak perlu database.
+ACC cukup sekali: setelah di-ACC, HP panitia menyimpan tiket bertanda tangan sehingga masuk berikutnya langsung aktif.
 
 Env var (semua di server/Vercel, jangan di git):
     LIVEKIT_URL         wss://NAMA-PROYEK.livekit.cloud
     LIVEKIT_API_KEY     diawali "API..."
     LIVEKIT_API_SECRET  rahasia penuh
-    ADMIN_KODE          kode halaman /admin, hanya untuk admin (wajib, min. 8 karakter)
+    ADMIN_KODE          kode Ketua/admin (wajib, min. 8 karakter). Mengganti nilainya mencabut SEMUA tiket ACC
+    TIKET_VERSI         opsional; ubah nilainya untuk mencabut semua tiket ACC tanpa mengganti ADMIN_KODE
     EVENT_NAMA          judul di layar (opsional)
     EVENT_ID            awalan nama ruang, huruf kecil tanpa spasi (opsional)
     KANAL               daftar kanal dipisah koma (opsional)
@@ -32,11 +34,12 @@ from flask import Flask, jsonify, render_template, request
 app = Flask(__name__)
 
 TTL_DETIK = 12 * 3600
+TTL_TIKET = 30 * 24 * 3600
 KANAL_BAWAAN = "Umum"  # satu kanal = pilihan kanal disembunyikan; isi env KANAL untuk banyak kanal
 _TAHAN = {"Cache-Control": "no-store"}
 _PERCOBAAN = {}  # ip -> [waktu, ...]; pembatas kasar (per instance serverless)
 _GAGAL_ADMIN = {}  # ip -> [waktu kode admin salah, ...]
-BATAS_PERCOBAAN, JENDELA_DETIK = 10, 60
+BATAS_PERCOBAAN, JENDELA_DETIK = 120, 60  # banyak panitia bisa satu wifi
 BATAS_GAGAL_ADMIN = 8
 MIN_KODE_ADMIN = 8
 TIMEOUT_LK = 8
@@ -102,6 +105,41 @@ def buat_token(kunci, rahasia, identitas, nama, ruang, ttl=TTL_DETIK, izin=False
 def buat_token_admin(kunci, rahasia, ruang, ttl=60):
     """JWT singkat untuk memanggil API server LiveKit (daftar peserta, ACC, keluarkan)."""
     return _jwt(kunci, rahasia, "admin-ht", "admin-ht", {"roomAdmin": True, "room": ruang}, ttl)
+
+
+def _kunci_tiket():
+    _, _, rahasia = konfigurasi()
+    return hashlib.sha256(f"tiket|{rahasia}|{_env('ADMIN_KODE')}|{_env('TIKET_VERSI')}".encode()).digest()
+
+
+def buat_tiket(nama, ttl=TTL_TIKET):
+    """Tiket ACC bertanda tangan (HMAC): bukti bahwa nama ini sudah disetujui."""
+    isi = _b64(json.dumps({"n": nama, "e": int(time.time()) + ttl}, separators=(",", ":"), ensure_ascii=False).encode())
+    return isi + "." + _b64(hmac.new(_kunci_tiket(), isi.encode(), hashlib.sha256).digest())
+
+
+def baca_tiket(tiket):
+    """Nama pemilik tiket bila sah dan belum kedaluwarsa, selain itu None."""
+    try:
+        isi, tanda = str(tiket).split(".")
+        if not hmac.compare_digest(tanda, _b64(hmac.new(_kunci_tiket(), isi.encode(), hashlib.sha256).digest())):
+            return None
+        d = json.loads(base64.urlsafe_b64decode(isi + "=" * (-len(isi) % 4)))
+        return str(d["n"])[:30] if int(d["e"]) > time.time() and d.get("n") else None
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def baca_jwt(jwt, rahasia):
+    """Muatan JWT HS256 buatan kita bila tanda tangan sah dan belum kedaluwarsa, selain itu None."""
+    try:
+        h, p, t = str(jwt).split(".")
+        if not hmac.compare_digest(t, _b64(hmac.new(rahasia.encode(), f"{h}.{p}".encode(), hashlib.sha256).digest())):
+            return None
+        m = json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
+        return m if int(m.get("exp", 0)) > time.time() else None
+    except (ValueError, TypeError):
+        return None
 
 
 class GalatLiveKit(Exception):
@@ -177,6 +215,9 @@ def token():
     d = request.get_json(silent=True) or {}
     nama = re.sub(r"\s+", " ", str(d.get("nama") or "")).strip()[:30]
     kanal = str(d.get("kanal") or "")
+    tiket_nama = baca_tiket(d["tiket"]) if d.get("tiket") else None
+    if tiket_nama:
+        nama = tiket_nama
     if not nama:
         return jsonify({"galat": "nama wajib diisi"}), 400, _TAHAN
     if kanal not in daftar_kanal():
@@ -193,8 +234,35 @@ def token():
         ketua = True
     url, kunci, rahasia = cfg
     identitas = f"{'ketua-' if ketua else ''}{_slug(nama)}-{secrets.token_hex(3)}"
-    return jsonify({"token": buat_token(kunci, rahasia, identitas, nama, nama_ruang(kanal), izin=ketua),
-                    "url": url, "kanal": kanal, "ketua": ketua}), 200, _TAHAN
+    return jsonify({"token": buat_token(kunci, rahasia, identitas, nama, nama_ruang(kanal), izin=ketua or bool(tiket_nama)),
+                    "url": url, "kanal": kanal, "ketua": ketua, "nama": nama,
+                    "tiket_sah": bool(tiket_nama) if d.get("tiket") else None}), 200, _TAHAN
+
+
+@app.route("/tiket", methods=["POST"])
+def tiket():
+    """Tukar token peserta yang SUDAH di-ACC dengan tiket, supaya masuk berikutnya tidak perlu ACC lagi."""
+    cfg = konfigurasi()
+    if not layanan_aktif():
+        return jsonify({"galat": "layanan belum diaktifkan"}), 503, _TAHAN
+    if _terlalu_sering(_ip()):
+        return jsonify({"galat": "terlalu banyak percobaan, tunggu 1 menit"}), 429, _TAHAN
+    d = request.get_json(silent=True) or {}
+    m = baca_jwt(d.get("token"), cfg[2])
+    video = (m or {}).get("video") or {}
+    ruang, identitas = str(video.get("room") or ""), str((m or {}).get("sub") or "")
+    if not m or ruang not in peta_ruang() or not identitas or identitas.startswith("ketua-"):
+        return jsonify({"galat": "token tidak sah"}), 403, _TAHAN
+    try:
+        info = panggil_livekit("GetParticipant", ruang, {"room": ruang, "identity": identitas})
+    except GalatLiveKit as e:
+        return jsonify({"galat": "belum di-ACC" if e.status == 404 else f"LiveKit: {e}"}), (403 if e.status == 404 else 502), _TAHAN
+    if not _izin_peserta(info):
+        return jsonify({"galat": "belum di-ACC"}), 403, _TAHAN
+    nama = re.sub(r"\s+", " ", str(m.get("name") or "")).strip()[:30]
+    if not nama:
+        return jsonify({"galat": "token tidak sah"}), 403, _TAHAN
+    return jsonify({"tiket": buat_tiket(nama)}), 200, _TAHAN
 
 
 # ---------------------------------------------------------------- admin (ACC)

@@ -62,7 +62,7 @@ assert c.post("/token", data="bukan json").status_code == 400
 
 # pembatas percobaan token
 a._PERCOBAAN.clear()
-kode = [c.post("/token", json={"nama": "X", "kanal": "Rahasia"}).status_code for _ in range(12)]
+kode = [c.post("/token", json={"nama": "X", "kanal": "Rahasia"}).status_code for _ in range(a.BATAS_PERCOBAAN + 2)]
 assert kode[0] == 400 and kode[-1] == 429, kode
 a._PERCOBAAN.clear()
 
@@ -121,6 +121,46 @@ n = len(panggilan)
 assert c.post("/admin/api/izin", json={**ADM, "ruang": "ruang-lain", "identitas": "x", "boleh": True}).status_code == 400
 assert c.post("/admin/api/keluarkan", json={**ADM, "ruang": "uji-2026-mc"}).status_code == 400
 assert len(panggilan) == n  # ruang asing / data kurang tidak diteruskan ke LiveKit
+
+
+# tiket ACC: sekali di-ACC, masuk berikutnya langsung aktif
+a._PERCOBAAN.clear()
+tk = c.post("/token", json={"nama": "Dewi", "kanal": "MC"}).json["token"]
+dipanggil = []
+
+
+def palsu_tiket(metode, ruang, badan):
+    dipanggil.append(metode)
+    return {"identity": badan["identity"], "permission": {"canPublish": IZIN[0]}}
+
+
+IZIN = [False]
+a.panggil_livekit = palsu_tiket
+r = c.post("/tiket", json={"token": tk})
+assert r.status_code == 403 and dipanggil == ["GetParticipant"], r.data  # belum di-ACC -> tidak ada tiket
+IZIN[0] = True
+r = c.post("/tiket", json={"token": tk})
+assert r.status_code == 200 and r.json["tiket"], r.data
+tiket = r.json["tiket"]
+assert a.baca_tiket(tiket) == "Dewi"
+assert c.post("/tiket", json={"token": tk[:-3] + "xxx"}).status_code == 403  # token dipalsukan
+assert c.post("/tiket", json={"token": "ngawur"}).status_code == 403
+assert c.post("/tiket", json={}).status_code == 403
+ketua_tk = c.post("/token", json={"nama": "K", "kanal": "MC", "kode": "admin-uji-123"}).json["token"]
+assert c.post("/tiket", json={"token": ketua_tk}).status_code == 403  # ketua tidak butuh tiket
+r = c.post("/token", json={"nama": "Siapa Saja", "kanal": "MC", "tiket": tiket})
+ok, m = dekode(r.json["token"])
+assert r.status_code == 200 and r.json["tiket_sah"] is True and r.json["nama"] == "Dewi" and r.json["ketua"] is False
+assert m["video"]["canPublish"] is True and m["video"]["canSubscribe"] is True and m["name"] == "Dewi"
+r = c.post("/token", json={"nama": "Dewi", "kanal": "MC", "tiket": tiket[:-2] + "zz"})
+assert r.json["tiket_sah"] is False and dekode(r.json["token"])[1]["video"]["canPublish"] is False  # tiket palsu -> tetap menunggu
+assert c.post("/token", json={"nama": "Dewi", "kanal": "MC"}).json["tiket_sah"] is None
+assert a.baca_tiket(a.buat_tiket("Lama", ttl=-5)) is None  # kedaluwarsa
+os.environ["TIKET_VERSI"] = "2"
+assert a.baca_tiket(tiket) is None  # ganti versi = semua tiket dicabut
+del os.environ["TIKET_VERSI"]
+assert a.baca_tiket(tiket) == "Dewi"
+a.panggil_livekit = asli
 
 
 # galat LiveKit -> 502 (bukan crash)

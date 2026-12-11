@@ -7,7 +7,9 @@ bicara dan mendengar setelah di-ACC admin di halaman `/admin`. Status ACC disimp
 ## Alur
 1. Panitia buka link utama, isi nama + kanal, ketuk **Masuk HT**, lalu menunggu.
 2. Admin buka `/admin`, masuk dengan `ADMIN_KODE`, lalu ketuk **ACC** (atau **ACC semua**).
-3. Layar panitia otomatis berubah jadi siap bicara. Admin bisa **Cabut** izin atau **Keluarkan** kapan saja.
+3. Layar panitia otomatis berubah jadi siap bicara. HP panitia menyimpan tiket, jadi masuk berikutnya **tidak perlu ACC lagi**.
+4. Admin bisa **Cabut** izin atau **Keluarkan** kapan saja (hanya berlaku untuk sesi itu; tiket tetap sah).
+   Untuk mencabut SEMUA tiket: ganti `ADMIN_KODE` atau isi/ubah `TIKET_VERSI`, lalu redeploy.
 
 ## Jalankan lokal
 ```
@@ -27,6 +29,7 @@ Tes: `python tests/test_app.py`
 | LIVEKIT_API_KEY | ya | diawali `API` |
 | LIVEKIT_API_SECRET | ya | rahasia penuh, hanya di server |
 | ADMIN_KODE | ya | kode halaman `/admin`, minimal 8 karakter, hanya untuk admin |
+| TIKET_VERSI | tidak | ubah nilainya untuk mencabut semua tiket ACC |
 | EVENT_NAMA | tidak | judul di layar |
 | EVENT_ID | tidak | awalan nama ruang, huruf kecil tanpa spasi |
 | KANAL | tidak | dipisah koma; bawaan `Umum` (satu kanal, pilihan kanal disembunyikan) |

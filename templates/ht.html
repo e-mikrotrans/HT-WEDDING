@@ -112,7 +112,7 @@
   var elStatus = $('status'), elStatusTeks = $('statusTeks'), elPtt = $('ptt'), elLabel = $('pttLabel'), elDengar = $('dengar'),
       elGalat = $('galat'), elSuara = $('suara'), elAudio = $('audio'), elSub = $('sub');
   var kodeKetua = '', timerKetua = null, jalanKetua = false, lamaMenunggu = -1, daftarKetua = [], nada = null;
-  var room = null, track = null, layar = null, sedangBicara = false, antrean = Promise.resolve(), jumlah = 0, kanalKini = '', terbit = false, sibuk = false, ketuaMasuk = false;
+  var room = null, track = null, layar = null, sedangBicara = false, antrean = Promise.resolve(), jumlah = 0, kanalKini = '', terbit = false, sibuk = false, ketuaMasuk = false, tokenKini = '', pakaiTiket = false;
 
   function simpan(k, v) { try { localStorage.setItem('htw_' + k, v); } catch (e) {} }
   function baca(k) { try { return localStorage.getItem('htw_' + k) || ''; } catch (e) { return ''; } }
@@ -134,10 +134,10 @@
     var t, habis = new Promise(function (_, tolak) { t = setTimeout(function () { tolak(new Error('waktu habis')); }, ms); });
     return Promise.race([janji, habis]).then(function (v) { clearTimeout(t); return v; }, function (e) { clearTimeout(t); throw e; });
   }
-  function ambilToken(nama, kanal, kode) {
+  function ambilToken(nama, kanal, kode, tiket) {
     var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 10000);
     return fetch('/token', { method: 'POST', cache: 'no-store', signal: ctl.signal, headers: { 'Content-Type': 'application/json' },
-                             body: JSON.stringify({ nama: nama, kanal: kanal, kode: kode || '' }) })
+                             body: JSON.stringify({ nama: nama, kanal: kanal, kode: kode || '', tiket: tiket || '' }) })
       .then(function (res) {
         return res.json().catch(function () { throw new Error('server membalas tidak valid (HTTP ' + res.status + ')'); })
           .then(function (d) { if (!res.ok || !d.token || !d.url) throw new Error(d.galat || ('gagal (HTTP ' + res.status + ')')); return d; });
@@ -272,6 +272,15 @@
   $('pasangSudah').addEventListener('click', tandaiTerpasang);
   try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () {}); } catch (e) {}
 
+  // Setelah di-ACC, simpan tiket di HP ini: masuk berikutnya tidak perlu ACC lagi.
+  function mintaTiket() {
+    if (ketuaMasuk || pakaiTiket || !tokenKini) return;
+    var tk = tokenKini; pakaiTiket = true;
+    fetch('/tiket', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: tk }) })
+      .then(function (r) { return r.json().then(function (d) { if (r.ok && d.tiket) simpan('tiket', d.tiket); else pakaiTiket = false; }); })
+      .catch(function () { pakaiTiket = false; });
+  }
+
   function tunggu() { terbit = false; ubahStatus('menunggu', 'Menunggu ACC admin…'); }
 
   // Dipanggil saat admin sudah memberi izin bicara; aman dipanggil berulang.
@@ -288,7 +297,7 @@
       .then(function () {
         if (room !== r) return;
         elSuara.hidden = r.canPlaybackAudio; jumlah = hitung(r);
-        ubahStatus('siap', teksSiap()); mediaAktif();
+        ubahStatus('siap', teksSiap()); mediaAktif(); mintaTiket();
       })
       .catch(function (e) { if (room === r) { ubahStatus('galat', 'Gagal mengaktifkan mikrofon'); tampilGalat(pesanGalat(e, 'publikasi')); } })
       .then(function () { sibuk = false; });
@@ -298,8 +307,11 @@
     if (!LK) { tampilGalat('Pustaka suara gagal dimuat. Periksa internet, lalu muat ulang halaman.', $('galatMasuk')); return; }
     tampilGalat('', $('galatMasuk')); tampilGalat(''); $('masuk').disabled = true;
     var langkah = 'token';
-    ambilToken(nama, kanal, kode).then(function (d) {
+    var tiket = kode ? '' : baca('tiket');
+    ambilToken(nama, kanal, kode, tiket).then(function (d) {
       ketuaMasuk = !!d.ketua; if (ketuaMasuk) kodeKetua = kode;
+      tokenKini = d.token; pakaiTiket = d.tiket_sah === true; if (d.tiket_sah === false) simpan('tiket', '');
+      if (d.nama) nama = d.nama;
       kanalKini = d.kanal; tampil(false); elSub.textContent = BANYAK ? nama + ' · ' + kanalKini : nama; ubahStatus('menyambung', 'Menyambung…');
       langkah = 'mikrofon';
       return LK.createLocalAudioTrack({ echoCancellation: true, noiseSuppression: true, autoGainControl: true })
