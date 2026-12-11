@@ -37,6 +37,17 @@ assert ok and v["room"] == "uji-2026-mc" and v["roomJoin"] is True
 assert v["canPublish"] is False and v["canSubscribe"] is False and "roomAdmin" not in v
 assert m["name"] == "Budi" and m["exp"] - m["nbf"] > 11 * 3600 and r.json["url"].startswith("wss://")
 
+# token ketua: kode admin benar -> langsung boleh bicara/mendengar, tidak ada roomAdmin
+a._GAGAL_ADMIN.clear()
+r = c.post("/token", json={"nama": "Mashuri", "kanal": "MC", "kode": "admin-uji-123"})
+assert r.status_code == 200 and r.json["ketua"] is True, r.data
+ok, m = dekode(r.json["token"])
+assert ok and m["sub"].startswith("ketua-") and m["video"]["canPublish"] is True and m["video"]["canSubscribe"] is True
+assert "roomAdmin" not in m["video"]
+assert c.post("/token", json={"nama": "Mashuri", "kanal": "MC", "kode": "salah"}).status_code == 403
+assert c.post("/token", json={"nama": "Budi", "kanal": "MC"}).json["ketua"] is False
+a._GAGAL_ADMIN.clear()
+
 # penolakan input
 assert c.post("/token", json={"nama": "", "kanal": "MC"}).status_code == 400
 assert c.post("/token", json={"nama": "X", "kanal": "Rahasia"}).status_code == 400
@@ -76,7 +87,8 @@ def palsu(metode, ruang, badan):
             return {"participants": [
                 {"identity": "ani-1", "name": "Ani", "permission": {"canPublish": True, "canSubscribe": True}},
                 {"identity": "budi-2", "name": "Budi", "permission": {"canSubscribe": False}},
-                {"identity": "admin-ht", "name": "admin-ht"}]}
+                {"identity": "admin-ht", "name": "admin-ht"},
+                {"identity": "ketua-mashuri-9", "name": "Mashuri", "permission": {"canPublish": True}}]}
         return {"participants": [{"identity": "cici-3", "name": "Cici", "permission": {"can_publish": True}}]}
     return {}
 

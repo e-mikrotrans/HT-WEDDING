@@ -34,6 +34,18 @@
   .tombol{display:block;width:100%;padding:15px;border:none;border-radius:12px;background:var(--gold);color:var(--navy);font-size:15px;font-weight:800;font-family:inherit;cursor:pointer;text-align:center;margin-bottom:10px;}
   .tombol:disabled{opacity:.5;cursor:not-allowed;} .tombol.sekunder{background:transparent;color:var(--teks);border:1px solid var(--garis);}
   .catatan{font-size:12px;color:var(--abu);text-align:center;line-height:1.5;margin-top:6px;}
+  .tautan{display:block;margin:-4px 0 14px;padding:4px 0;background:none;border:none;color:var(--abu);font:inherit;font-size:12.5px;font-weight:700;text-decoration:underline;cursor:pointer;}
+  .bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;}
+  .bar h2{font-size:15px;font-weight:800;margin:0;min-width:0;}
+  .lencana{display:inline-block;min-width:24px;padding:2px 9px;border-radius:100px;background:var(--gold);color:var(--navy);font-size:12.5px;font-weight:800;text-align:center;margin-left:6px;}
+  .kecil{flex:0 0 auto;width:auto;padding:9px 14px;font-size:13px;margin:0;}
+  .kartu{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--garis);border-radius:12px;background:#0e2145;margin-bottom:10px;}
+  .kartu .isi{flex:1 1 auto;min-width:0;font-weight:800;font-size:15px;}
+  .kartu .aksi{display:flex;gap:8px;flex:0 0 auto;}
+  .kartu .aksi .tombol{width:auto;margin:0;padding:10px 14px;font-size:13px;}
+  .kartu .aksi .tombol.merah{background:transparent;color:#FFB4AB;border:1px solid #5a2a27;}
+  .kosong{font-size:13px;color:var(--abu);text-align:center;padding:6px 0 14px;}
+  @media (max-width:380px){.kartu{flex-direction:column;align-items:stretch;}.kartu .aksi .tombol{flex:1;}}
   [hidden]{display:none !important;}
 </style>
 </head>
@@ -47,6 +59,11 @@
   <form id="formMasuk" autocomplete="off">
     <label for="nama">Nama</label>
     <input id="nama" maxlength="30" placeholder="mis. Budi (Katering)" required>
+    <button type="button" class="tautan" id="tombolKetua">Masuk sebagai Ketua</button>
+    <div id="kotakKetua" hidden>
+      <label for="kodeKetua">Kode ketua</label>
+      <input id="kodeKetua" type="password" autocomplete="off" placeholder="Kode ketua (admin)">
+    </div>
     <div {% if kanal|length < 2 %}hidden{% endif %}>
       <label for="kanal">Kanal</label>
       <select id="kanal">{% for k in kanal %}<option value="{{ k }}">{{ k }}</option>{% endfor %}</select>
@@ -63,7 +80,12 @@
     <p class="dengar" id="dengar" aria-live="polite">&nbsp;</p>
     <div class="pesan" id="galat" hidden></div>
     <button type="button" class="tombol sekunder" id="suara" hidden>Ketuk untuk mengaktifkan suara</button>
-    <button type="button" class="tombol sekunder" id="ganti">Ganti kanal / keluar</button>
+    <div id="panelKetua" hidden>
+      <div class="garis" style="margin:6px 0 16px"></div>
+      <div class="bar"><h2>Menunggu ACC <span class="lencana" id="nMenunggu">0</span></h2><button type="button" class="tombol kecil" id="accSemua" hidden>ACC semua</button></div>
+      <div class="pesan" id="galatKetua" hidden></div>
+      <div id="daftarMenunggu"></div>
+    </div>
     <div class="catatan">Tahan tombol besar untuk bicara, lepas untuk mendengar.<br>Biarkan layar menyala dan jangan tutup halaman ini selama acara.</div>
   </div>
   <div id="audio" aria-hidden="true" style="display:none"></div>
@@ -76,7 +98,8 @@
   var $ = function (id) { return document.getElementById(id); };
   var elStatus = $('status'), elStatusTeks = $('statusTeks'), elPtt = $('ptt'), elLabel = $('pttLabel'), elDengar = $('dengar'),
       elGalat = $('galat'), elSuara = $('suara'), elAudio = $('audio'), elSub = $('sub');
-  var room = null, track = null, layar = null, sedangBicara = false, antrean = Promise.resolve(), jumlah = 0, kanalKini = '', terbit = false, sibuk = false;
+  var kodeKetua = '', timerKetua = null, jalanKetua = false, lamaMenunggu = -1, daftarKetua = [], nada = null;
+  var room = null, track = null, layar = null, sedangBicara = false, antrean = Promise.resolve(), jumlah = 0, kanalKini = '', terbit = false, sibuk = false, ketuaMasuk = false;
 
   function simpan(k, v) { try { localStorage.setItem('htw_' + k, v); } catch (e) {} }
   function baca(k) { try { return localStorage.getItem('htw_' + k) || ''; } catch (e) { return ''; } }
@@ -98,10 +121,10 @@
     var t, habis = new Promise(function (_, tolak) { t = setTimeout(function () { tolak(new Error('waktu habis')); }, ms); });
     return Promise.race([janji, habis]).then(function (v) { clearTimeout(t); return v; }, function (e) { clearTimeout(t); throw e; });
   }
-  function ambilToken(nama, kanal) {
+  function ambilToken(nama, kanal, kode) {
     var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 10000);
     return fetch('/token', { method: 'POST', cache: 'no-store', signal: ctl.signal, headers: { 'Content-Type': 'application/json' },
-                             body: JSON.stringify({ nama: nama, kanal: kanal }) })
+                             body: JSON.stringify({ nama: nama, kanal: kanal, kode: kode || '' }) })
       .then(function (res) {
         return res.json().catch(function () { throw new Error('server membalas tidak valid (HTTP ' + res.status + ')'); })
           .then(function (d) { if (!res.ok || !d.token || !d.url) throw new Error(d.galat || ('gagal (HTTP ' + res.status + ')')); return d; });
@@ -140,13 +163,79 @@
       navigator.mediaSession.setActionHandler('pause', null); navigator.mediaSession.setActionHandler('stop', null); } catch (e) {}
   }
   function putus() {
-    sedangBicara = false; elPtt.classList.remove('bicara'); terbit = false; sibuk = false;
+    sedangBicara = false; elPtt.classList.remove('bicara'); terbit = false; sibuk = false; hentiKetua();
     try { if (track) track.stop(); } catch (e) {}
     track = null; var r = room, p = Promise.resolve(); room = null;
     if (r) { try { r.removeAllListeners(); } catch (e) {} p = Promise.resolve(r.disconnect()).catch(function () {}); }
     elAudio.replaceChildren(); jumlah = 0; elDengar.innerHTML = '&nbsp;'; elSuara.hidden = true; mediaMati();
     return p.then(lepasLayar);
   }
+
+  // ---- panel Ketua: ACC panitia langsung dari layar HT ----
+  function apiKetua(jalur, badan) {
+    var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 12000);
+    badan = badan || {}; badan.kode = kodeKetua;
+    return fetch('/admin/api/' + jalur, { method: 'POST', cache: 'no-store', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(badan) })
+      .then(function (res) {
+        return res.json().catch(function () { throw new Error('server membalas tidak valid (HTTP ' + res.status + ')'); })
+          .then(function (d) { if (!res.ok) throw new Error(d.galat || ('gagal (HTTP ' + res.status + ')')); return d; });
+      })
+      .catch(function (e) { if (e.name === 'AbortError') throw new Error('koneksi terlalu lambat'); throw e; })
+      .finally(function () { clearTimeout(t); });
+  }
+  function bunyiKetua() {
+    try {
+      nada = nada || new (window.AudioContext || window.webkitAudioContext)();
+      var o = nada.createOscillator(), g = nada.createGain();
+      o.type = 'sine'; o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(nada.destination);
+      o.start(); o.stop(nada.currentTime + 0.25);
+    } catch (e) {}
+  }
+  function kartuKetua(o) {
+    var el = document.createElement('div'); el.className = 'kartu';
+    var isi = document.createElement('div'); isi.className = 'isi'; isi.textContent = o.nama;
+    var aksi = document.createElement('div'); aksi.className = 'aksi';
+    function tombol(teks, kelas, fn) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'tombol ' + kelas; b.textContent = teks;
+      b.addEventListener('click', function () { b.disabled = true; fn().catch(function (e) { tampilGalat('Gagal: ' + e.message, $('galatKetua')); }).then(function () { b.disabled = false; muatKetua(); }); });
+      aksi.appendChild(b);
+    }
+    tombol('ACC', '', function () { return apiKetua('izin', { ruang: o.ruang, identitas: o.identitas, boleh: true }); });
+    tombol('Tolak', 'merah', function () { return apiKetua('keluarkan', { ruang: o.ruang, identitas: o.identitas }); });
+    el.appendChild(isi); el.appendChild(aksi); return el;
+  }
+  function gambarKetua(orang) {
+    daftarKetua = orang.filter(function (o) { return !o.izin; });
+    var w = $('daftarMenunggu'); w.replaceChildren();
+    if (!daftarKetua.length) { var k = document.createElement('div'); k.className = 'kosong'; k.textContent = 'Tidak ada yang menunggu.'; w.appendChild(k); }
+    daftarKetua.forEach(function (o) { w.appendChild(kartuKetua(o)); });
+    $('nMenunggu').textContent = daftarKetua.length; $('accSemua').hidden = daftarKetua.length < 2;
+    if (lamaMenunggu >= 0 && daftarKetua.length > lamaMenunggu) bunyiKetua();
+    lamaMenunggu = daftarKetua.length;
+  }
+  function muatKetua() {
+    if (jalanKetua || !kodeKetua) return Promise.resolve(); jalanKetua = true;
+    return apiKetua('daftar').then(function (d) { tampilGalat('', $('galatKetua')); gambarKetua((d.orang || [])); })
+      .catch(function (e) { tampilGalat('Gagal memuat daftar ACC: ' + e.message, $('galatKetua')); })
+      .then(function () { jalanKetua = false; });
+  }
+  function mulaiKetua() {
+    $('panelKetua').hidden = false; lamaMenunggu = -1; muatKetua(); clearInterval(timerKetua);
+    timerKetua = setInterval(function () { if (!document.hidden) muatKetua(); }, 4000);
+  }
+  function hentiKetua() {
+    clearInterval(timerKetua); timerKetua = null; kodeKetua = ''; ketuaMasuk = false; lamaMenunggu = -1; jalanKetua = false;
+    $('panelKetua').hidden = true; $('daftarMenunggu').replaceChildren();
+  }
+  $('tombolKetua').addEventListener('click', function () {
+    var k = $('kotakKetua'); k.hidden = !k.hidden; if (!k.hidden) $('kodeKetua').focus(); else $('kodeKetua').value = '';
+  });
+  $('accSemua').addEventListener('click', function () {
+    var b = $('accSemua'); b.disabled = true;
+    daftarKetua.slice().reduce(function (p, o) { return p.then(function () { return apiKetua('izin', { ruang: o.ruang, identitas: o.identitas, boleh: true }); }); }, Promise.resolve())
+      .catch(function (e) { tampilGalat('Gagal: ' + e.message, $('galatKetua')); })
+      .then(function () { b.disabled = false; muatKetua(); });
+  });
 
   function tunggu() { terbit = false; ubahStatus('menunggu', 'Menunggu ACC admin…'); }
 
@@ -170,11 +259,12 @@
       .then(function () { sibuk = false; });
   }
 
-  function sambung(nama, kanal) {
+  function sambung(nama, kanal, kode) {
     if (!LK) { tampilGalat('Pustaka suara gagal dimuat. Periksa internet, lalu muat ulang halaman.', $('galatMasuk')); return; }
     tampilGalat('', $('galatMasuk')); tampilGalat(''); $('masuk').disabled = true;
     var langkah = 'token';
-    ambilToken(nama, kanal).then(function (d) {
+    ambilToken(nama, kanal, kode).then(function (d) {
+      ketuaMasuk = !!d.ketua; if (ketuaMasuk) kodeKetua = kode;
       kanalKini = d.kanal; tampil(false); elSub.textContent = BANYAK ? nama + ' · ' + kanalKini : nama; ubahStatus('menyambung', 'Menyambung…');
       langkah = 'mikrofon';
       return LK.createLocalAudioTrack({ echoCancellation: true, noiseSuppression: true, autoGainControl: true })
@@ -208,7 +298,7 @@
         if (izin && izin.canPublish) return terbitkan(room);
         tunggu();
       })
-      .then(function () { if (room) return kunciLayar(); })
+      .then(function () { if (room) { if (ketuaMasuk) mulaiKetua(); return kunciLayar(); } })
       .catch(function (e) {
         return putus().then(function () {
           var teks = pesanGalat(e, langkah);
@@ -221,9 +311,8 @@
 
   $('formMasuk').addEventListener('submit', function (e) {
     e.preventDefault();
-    sambung($('nama').value.trim(), $('kanal').value);
+    sambung($('nama').value.trim(), $('kanal').value, $('kotakKetua').hidden ? '' : $('kodeKetua').value);
   });
-  $('ganti').addEventListener('click', function () { putus().then(function () { tampil(true); }); });
   elSuara.addEventListener('click', function () { if (room) room.startAudio().then(function () { elSuara.hidden = true; }).catch(function () {}); });
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) { selesaiBicara(); return; }

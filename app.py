@@ -92,10 +92,10 @@ def _jwt(kunci, rahasia, identitas, nama, video, ttl):
     return isi + "." + _b64(tanda)
 
 
-def buat_token(kunci, rahasia, identitas, nama, ruang, ttl=TTL_DETIK):
-    """JWT peserta: boleh masuk satu ruang, tetapi BELUM boleh bicara/mendengar (menunggu ACC admin)."""
+def buat_token(kunci, rahasia, identitas, nama, ruang, ttl=TTL_DETIK, izin=False):
+    """JWT peserta: masuk satu ruang. Bawaan BELUM boleh bicara/mendengar (menunggu ACC); ketua langsung izin."""
     return _jwt(kunci, rahasia, identitas, nama,
-                {"roomJoin": True, "room": ruang, "canPublish": False, "canSubscribe": False,
+                {"roomJoin": True, "room": ruang, "canPublish": izin, "canSubscribe": izin,
                  "canPublishData": False, "canPublishSources": ["microphone"]}, ttl)
 
 
@@ -181,10 +181,20 @@ def token():
         return jsonify({"galat": "nama wajib diisi"}), 400, _TAHAN
     if kanal not in daftar_kanal():
         return jsonify({"galat": "kanal tidak dikenal"}), 400, _TAHAN
+    kode = str(d.get("kode") or "")
+    ketua = False
+    if kode:  # Ketua (admin): kode benar = langsung boleh bicara/mendengar + bisa ACC
+        ip = _ip()
+        if _admin_terkunci(ip):
+            return jsonify({"galat": "terlalu banyak salah, tunggu beberapa menit"}), 429, _TAHAN
+        if not hmac.compare_digest(kode.encode(), _env("ADMIN_KODE").encode()):
+            _catat_gagal_admin(ip)
+            return jsonify({"galat": "kode ketua salah"}), 403, _TAHAN
+        ketua = True
     url, kunci, rahasia = cfg
-    identitas = f"{_slug(nama)}-{secrets.token_hex(3)}"
-    return jsonify({"token": buat_token(kunci, rahasia, identitas, nama, nama_ruang(kanal)),
-                    "url": url, "kanal": kanal}), 200, _TAHAN
+    identitas = f"{'ketua-' if ketua else ''}{_slug(nama)}-{secrets.token_hex(3)}"
+    return jsonify({"token": buat_token(kunci, rahasia, identitas, nama, nama_ruang(kanal), izin=ketua),
+                    "url": url, "kanal": kanal, "ketua": ketua}), 200, _TAHAN
 
 
 # ---------------------------------------------------------------- admin (ACC)
@@ -242,7 +252,7 @@ def admin_daftar():
     orang = []
     for ruang, daftar in semua:
         for p in daftar:
-            if not p.get("identity") or p.get("identity") == "admin-ht":
+            if not p.get("identity") or p.get("identity") == "admin-ht" or str(p.get("identity")).startswith("ketua-"):
                 continue
             orang.append({"identitas": str(p["identity"]), "nama": str(p.get("name") or p["identity"])[:30],
                           "kanal": peta[ruang], "ruang": ruang, "izin": _izin_peserta(p)})
