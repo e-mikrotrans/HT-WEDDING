@@ -3,7 +3,7 @@ HT Wedding - walkie-talkie (push-to-talk) untuk panitia acara pernikahan.
 
 Suara lewat LiveKit Cloud (WebRTC). Tahan tombol = bicara, lepas = mendengar.
 Tanpa database dan tanpa kode untuk panitia: siapa pun yang punya link boleh MASUK,
-tetapi baru bisa bicara dan mendengar setelah di-ACC admin lewat halaman /admin.
+tetapi baru bisa bicara dan mendengar setelah di-ACC Ketua (dari layar HT-nya sendiri).
 Status ACC disimpan di LiveKit sendiri (izin peserta), jadi tidak perlu database.
 ACC cukup sekali: setelah di-ACC, HP panitia menyimpan tiket bertanda tangan sehingga masuk berikutnya langsung aktif.
 
@@ -12,6 +12,7 @@ Env var (semua di server/Vercel, jangan di git):
     LIVEKIT_API_KEY     diawali "API..."
     LIVEKIT_API_SECRET  rahasia penuh
     ADMIN_KODE          kode Ketua/admin (wajib, min. 8 karakter). Mengganti nilainya mencabut SEMUA tiket ACC
+    KETUA_NAMA          opsional; nama Ketua di layar (bawaan "Mashuri (Ketua)")
     TIKET_VERSI         opsional; ubah nilainya untuk mencabut semua tiket ACC tanpa mengganti ADMIN_KODE
     EVENT_NAMA          judul di layar (opsional)
     EVENT_ID            awalan nama ruang, huruf kecil tanpa spasi (opsional)
@@ -29,7 +30,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, redirect, render_template, request
 
 app = Flask(__name__)
 
@@ -213,18 +214,10 @@ def token():
     if _terlalu_sering(_ip()):
         return jsonify({"galat": "terlalu banyak percobaan, tunggu 1 menit"}), 429, _TAHAN
     d = request.get_json(silent=True) or {}
-    nama = re.sub(r"\s+", " ", str(d.get("nama") or "")).strip()[:30]
     kanal = str(d.get("kanal") or "")
-    tiket_nama = baca_tiket(d["tiket"]) if d.get("tiket") else None
-    if tiket_nama:
-        nama = tiket_nama
-    if not nama:
-        return jsonify({"galat": "nama wajib diisi"}), 400, _TAHAN
-    if kanal not in daftar_kanal():
-        return jsonify({"galat": "kanal tidak dikenal"}), 400, _TAHAN
     kode = str(d.get("kode") or "")
-    ketua = False
-    if kode:  # Ketua (admin): kode benar = langsung boleh bicara/mendengar + bisa ACC
+    ketua, tiket_nama = False, None
+    if kode:  # Ketua: kode benar = satu identitas tetap, langsung boleh bicara/mendengar + bisa ACC
         ip = _ip()
         if _admin_terkunci(ip):
             return jsonify({"galat": "terlalu banyak salah, tunggu beberapa menit"}), 429, _TAHAN
@@ -232,6 +225,16 @@ def token():
             _catat_gagal_admin(ip)
             return jsonify({"galat": "kode ketua salah"}), 403, _TAHAN
         ketua = True
+        nama = _env("KETUA_NAMA", "Mashuri (Ketua)")[:30]
+    else:
+        nama = re.sub(r"\s+", " ", str(d.get("nama") or "")).strip()[:30]
+        tiket_nama = baca_tiket(d["tiket"]) if d.get("tiket") else None
+        if tiket_nama:
+            nama = tiket_nama
+    if not nama:
+        return jsonify({"galat": "nama wajib diisi"}), 400, _TAHAN
+    if kanal not in daftar_kanal():
+        return jsonify({"galat": "kanal tidak dikenal"}), 400, _TAHAN
     url, kunci, rahasia = cfg
     identitas = f"{'ketua-' if ketua else ''}{_slug(nama)}-{secrets.token_hex(3)}"
     return jsonify({"token": buat_token(kunci, rahasia, identitas, nama, nama_ruang(kanal), izin=ketua or bool(tiket_nama)),
@@ -269,8 +272,7 @@ def tiket():
 
 @app.route("/admin")
 def halaman_admin():
-    return render_template("admin.html", event=_env("EVENT_NAMA", "HT Wedding"), aktif=layanan_aktif(),
-                           banyak_kanal=len(daftar_kanal()) > 1)
+    return redirect("/", code=302)  # Ketua masuk dari halaman utama (satu pintu)
 
 
 def _cek_admin():

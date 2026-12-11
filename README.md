@@ -5,11 +5,12 @@ Tanpa database dan tanpa kode untuk panitia: siapa pun yang punya link bisa masu
 bicara dan mendengar setelah di-ACC admin di halaman `/admin`. Status ACC disimpan di LiveKit (izin peserta).
 
 ## Alur
-1. Panitia buka link utama, isi nama + kanal, ketuk **Masuk HT**, lalu menunggu.
-2. Admin buka `/admin`, masuk dengan `ADMIN_KODE`, lalu ketuk **ACC** (atau **ACC semua**).
-3. Layar panitia otomatis berubah jadi siap bicara. HP panitia menyimpan tiket, jadi masuk berikutnya **tidak perlu ACC lagi**.
-4. Admin bisa **Cabut** izin atau **Keluarkan** kapan saja (hanya berlaku untuk sesi itu; tiket tetap sah).
-   Untuk mencabut SEMUA tiket: ganti `ADMIN_KODE` atau isi/ubah `TIKET_VERSI`, lalu redeploy.
+1. **Panitia, pertama kali:** buka link utama, isi nama, ketuk **Masuk HT**, lalu menunggu ACC Ketua.
+2. **Ketua (Mashuri):** di link yang sama ketuk **Masuk sebagai Ketua**, isi `ADMIN_KODE`. Tidak perlu isi nama
+   (otomatis `KETUA_NAMA`, bawaan "Mashuri (Ketua)"). Ketua langsung bisa bicara dan melihat daftar **Menunggu ACC**
+   (ACC / Tolak / ACC semua) dan **Sudah masuk** (Cabut / Keluarkan) di bawah tombol bicara.
+3. **Panitia, berikutnya:** HP menyimpan tiket, jadi saat halaman dibuka langsung tersambung tanpa ACC; tinggal tekan tombol untuk bicara.
+4. Cabut/Keluarkan hanya berlaku untuk sesi itu (tiket tetap sah). Untuk mencabut SEMUA tiket: ganti `ADMIN_KODE` atau ubah `TIKET_VERSI`, lalu redeploy.
 
 ## Jalankan lokal
 ```
@@ -28,7 +29,8 @@ Tes: `python tests/test_app.py`
 | LIVEKIT_URL | ya | `wss://...livekit.cloud` |
 | LIVEKIT_API_KEY | ya | diawali `API` |
 | LIVEKIT_API_SECRET | ya | rahasia penuh, hanya di server |
-| ADMIN_KODE | ya | kode halaman `/admin`, minimal 8 karakter, hanya untuk admin |
+| ADMIN_KODE | ya | kode Ketua, minimal 8 karakter, hanya untuk Ketua |
+| KETUA_NAMA | tidak | nama Ketua di layar, bawaan `Mashuri (Ketua)` |
 | TIKET_VERSI | tidak | ubah nilainya untuk mencabut semua tiket ACC |
 | EVENT_NAMA | tidak | judul di layar |
 | EVENT_ID | tidak | awalan nama ruang, huruf kecil tanpa spasi |

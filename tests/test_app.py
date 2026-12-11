@@ -24,7 +24,7 @@ def dekode(jwt):
 r = c.get("/")
 assert r.status_code == 200 and b"Acara Uji" in r.data and b"Katering" in r.data
 assert b'id="kode"' not in r.data and b"disabled" not in r.data.split(b'id="masuk"')[1].split(b">")[0]
-assert c.get("/admin").status_code == 200 and b'id="kode"' in c.get("/admin").data
+assert c.get("/admin").status_code == 302 and c.get("/admin").headers["Location"].endswith("/")  # satu pintu
 mf = c.get("/manifest.json").json
 assert mf["short_name"] == "HT Wedding" and mf["display"] == "standalone" and mf["start_url"] == "/"
 assert {"192x192", "512x512"} <= {i["sizes"] for i in mf["icons"] if i["type"] == "image/png"}
@@ -46,8 +46,9 @@ assert m["name"] == "Budi" and m["exp"] - m["nbf"] > 11 * 3600 and r.json["url"]
 
 # token ketua: kode admin benar -> langsung boleh bicara/mendengar, tidak ada roomAdmin
 a._GAGAL_ADMIN.clear()
-r = c.post("/token", json={"nama": "Mashuri", "kanal": "MC", "kode": "admin-uji-123"})
-assert r.status_code == 200 and r.json["ketua"] is True, r.data
+r = c.post("/token", json={"nama": "Siapa pun", "kanal": "MC", "kode": "admin-uji-123"})
+assert r.status_code == 200 and r.json["ketua"] is True and r.json["nama"] == "Mashuri (Ketua)", r.data
+assert c.post("/token", json={"kanal": "MC", "kode": "admin-uji-123"}).json["nama"] == "Mashuri (Ketua)"  # tanpa isi nama
 ok, m = dekode(r.json["token"])
 assert ok and m["sub"].startswith("ketua-") and m["video"]["canPublish"] is True and m["video"]["canSubscribe"] is True
 assert "roomAdmin" not in m["video"]

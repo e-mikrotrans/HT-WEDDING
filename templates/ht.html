@@ -41,6 +41,7 @@
   .bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;}
   .bar h2{font-size:15px;font-weight:800;margin:0;min-width:0;}
   .lencana{display:inline-block;min-width:24px;padding:2px 9px;border-radius:100px;background:var(--gold);color:var(--navy);font-size:12.5px;font-weight:800;text-align:center;margin-left:6px;}
+  .lencana.hijau{background:#2BD07A;}
   .kecil{flex:0 0 auto;width:auto;padding:9px 14px;font-size:13px;margin:0;}
   .kartu{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--garis);border-radius:12px;background:#0e2145;margin-bottom:10px;}
   .kartu .isi{flex:1 1 auto;min-width:0;font-weight:800;font-size:15px;}
@@ -70,8 +71,10 @@
       <button type="button" class="tombol" id="pasangTombol">Klik pasang</button>
       <button type="button" class="tautan" id="pasangSudah">Sudah terpasang, jangan tampilkan lagi</button>
     </div>
-    <label for="nama">Nama</label>
-    <input id="nama" maxlength="30" placeholder="mis. Budi (Katering)" required>
+    <div id="kotakNama">
+      <label for="nama">Nama</label>
+      <input id="nama" maxlength="30" placeholder="mis. Budi (Katering)" required>
+    </div>
     <button type="button" class="tautan" id="tombolKetua">Masuk sebagai Ketua</button>
     <div id="kotakKetua" hidden>
       <label for="kodeKetua">Kode ketua</label>
@@ -81,7 +84,7 @@
       <label for="kanal">Kanal</label>
       <select id="kanal">{% for k in kanal %}<option value="{{ k }}">{{ k }}</option>{% endfor %}</select>
     </div>
-    <div class="catatan" style="margin:0 0 14px;text-align:left">Setelah masuk, tunggu admin menyetujui (ACC) kamu sebelum bisa bicara dan mendengar.</div>
+    <div class="catatan" id="catatanAcc" style="margin:0 0 14px;text-align:left">Pertama kali masuk, tunggu Ketua menyetujui (ACC). Setelah itu tidak perlu ACC lagi.</div>
     <div class="pesan" id="galatMasuk" hidden></div>
     <button class="tombol" id="masuk" type="submit" {% if not aktif %}disabled{% endif %}>Masuk HT</button>
   </form>
@@ -98,6 +101,8 @@
       <div class="bar"><h2>Menunggu ACC <span class="lencana" id="nMenunggu">0</span></h2><button type="button" class="tombol kecil" id="accSemua" hidden>ACC semua</button></div>
       <div class="pesan" id="galatKetua" hidden></div>
       <div id="daftarMenunggu"></div>
+      <div class="bar"><h2>Sudah masuk <span class="lencana hijau" id="nAktif">0</span></h2></div>
+      <div id="daftarAktif"></div>
     </div>
     <div class="catatan">Tahan tombol besar untuk bicara, lepas untuk mendengar.<br>Biarkan layar menyala dan jangan tutup halaman ini selama acara.</div>
   </div>
@@ -153,7 +158,7 @@
   }
 
   function atur(bisu) { antrean = antrean.then(function () { if (!track) return; return bisu ? track.mute() : track.unmute(); }).catch(function () {}); }
-  function mulaiBicara() { if (sedangBicara || !track) return; sedangBicara = true; elPtt.classList.add('bicara'); elPtt.setAttribute('aria-pressed', 'true'); elLabel.textContent = 'MEMANCAR…'; atur(false); }
+  function mulaiBicara() { if (room && !room.canPlaybackAudio) room.startAudio().then(function () { elSuara.hidden = true; }).catch(function () {}); if (sedangBicara || !track) return; sedangBicara = true; elPtt.classList.add('bicara'); elPtt.setAttribute('aria-pressed', 'true'); elLabel.textContent = 'MEMANCAR…'; atur(false); }
   function selesaiBicara() { if (!sedangBicara) return; sedangBicara = false; elPtt.classList.remove('bicara'); elPtt.setAttribute('aria-pressed', 'false'); if (!elPtt.disabled) elLabel.textContent = 'TAHAN UNTUK BICARA'; atur(true); }
   elPtt.addEventListener('pointerdown', function (e) { try { elPtt.setPointerCapture(e.pointerId); } catch (x) {} mulaiBicara(); });
   elPtt.addEventListener('pointerup', selesaiBicara); elPtt.addEventListener('pointercancel', selesaiBicara); elPtt.addEventListener('lostpointercapture', selesaiBicara);
@@ -204,7 +209,7 @@
       o.start(); o.stop(nada.currentTime + 0.25);
     } catch (e) {}
   }
-  function kartuKetua(o) {
+  function kartuKetua(o, menunggu) {
     var el = document.createElement('div'); el.className = 'kartu';
     var isi = document.createElement('div'); isi.className = 'isi'; isi.textContent = o.nama;
     var aksi = document.createElement('div'); aksi.className = 'aksi';
@@ -213,16 +218,26 @@
       b.addEventListener('click', function () { b.disabled = true; fn().catch(function (e) { tampilGalat('Gagal: ' + e.message, $('galatKetua')); }).then(function () { b.disabled = false; muatKetua(); }); });
       aksi.appendChild(b);
     }
-    tombol('ACC', '', function () { return apiKetua('izin', { ruang: o.ruang, identitas: o.identitas, boleh: true }); });
-    tombol('Tolak', 'merah', function () { return apiKetua('keluarkan', { ruang: o.ruang, identitas: o.identitas }); });
+    if (menunggu) {
+      tombol('ACC', '', function () { return apiKetua('izin', { ruang: o.ruang, identitas: o.identitas, boleh: true }); });
+      tombol('Tolak', 'merah', function () { return apiKetua('keluarkan', { ruang: o.ruang, identitas: o.identitas }); });
+    } else {
+      tombol('Cabut', 'sekunder', function () { return apiKetua('izin', { ruang: o.ruang, identitas: o.identitas, boleh: false }); });
+      tombol('Keluarkan', 'merah', function () { return apiKetua('keluarkan', { ruang: o.ruang, identitas: o.identitas }); });
+    }
     el.appendChild(isi); el.appendChild(aksi); return el;
   }
   function gambarKetua(orang) {
     daftarKetua = orang.filter(function (o) { return !o.izin; });
-    var w = $('daftarMenunggu'); w.replaceChildren();
-    if (!daftarKetua.length) { var k = document.createElement('div'); k.className = 'kosong'; k.textContent = 'Tidak ada yang menunggu.'; w.appendChild(k); }
-    daftarKetua.forEach(function (o) { w.appendChild(kartuKetua(o)); });
-    $('nMenunggu').textContent = daftarKetua.length; $('accSemua').hidden = daftarKetua.length < 2;
+    var aktif = orang.filter(function (o) { return o.izin; });
+    function isi(wadah, arr, menunggu, kosong) {
+      wadah.replaceChildren();
+      if (!arr.length) { var k = document.createElement('div'); k.className = 'kosong'; k.textContent = kosong; wadah.appendChild(k); }
+      arr.forEach(function (o) { wadah.appendChild(kartuKetua(o, menunggu)); });
+    }
+    isi($('daftarMenunggu'), daftarKetua, true, 'Tidak ada yang menunggu.');
+    isi($('daftarAktif'), aktif, false, 'Belum ada yang masuk.');
+    $('nMenunggu').textContent = daftarKetua.length; $('nAktif').textContent = aktif.length; $('accSemua').hidden = daftarKetua.length < 2;
     if (lamaMenunggu >= 0 && daftarKetua.length > lamaMenunggu) bunyiKetua();
     lamaMenunggu = daftarKetua.length;
   }
@@ -238,11 +253,15 @@
   }
   function hentiKetua() {
     clearInterval(timerKetua); timerKetua = null; kodeKetua = ''; ketuaMasuk = false; lamaMenunggu = -1; jalanKetua = false;
-    $('panelKetua').hidden = true; $('daftarMenunggu').replaceChildren();
+    $('panelKetua').hidden = true; $('daftarMenunggu').replaceChildren(); $('daftarAktif').replaceChildren();
   }
-  $('tombolKetua').addEventListener('click', function () {
-    var k = $('kotakKetua'); k.hidden = !k.hidden; if (!k.hidden) $('kodeKetua').focus(); else $('kodeKetua').value = '';
-  });
+  function modeKetua(aktif) {
+    $('kotakKetua').hidden = !aktif; $('kotakNama').hidden = aktif; $('catatanAcc').hidden = aktif;
+    $('nama').required = !aktif; $('kodeKetua').required = aktif;
+    $('tombolKetua').textContent = aktif ? 'Bukan Ketua? Masuk sebagai panitia' : 'Masuk sebagai Ketua';
+    if (aktif) $('kodeKetua').focus(); else $('kodeKetua').value = '';
+  }
+  $('tombolKetua').addEventListener('click', function () { modeKetua($('kotakKetua').hidden); });
   $('accSemua').addEventListener('click', function () {
     var b = $('accSemua'); b.disabled = true;
     daftarKetua.slice().reduce(function (p, o) { return p.then(function () { return apiKetua('izin', { ruang: o.ruang, identitas: o.identitas, boleh: true }); }); }, Promise.resolve())
@@ -340,7 +359,7 @@
           langkah = 'livekit'; return denganBatas(r.connect(d.url, d.token), 15000);
         });
     }).then(function () {
-        simpan('nama', nama); simpan('kanal', kanal);
+        if (!ketuaMasuk) { simpan('nama', nama); simpan('kanal', kanal); }
         var izin = room.localParticipant.permissions;
         if (izin && izin.canPublish) return terbitkan(room);
         tunggu();
@@ -358,7 +377,8 @@
 
   $('formMasuk').addEventListener('submit', function (e) {
     e.preventDefault();
-    sambung($('nama').value.trim(), $('kanal').value, $('kotakKetua').hidden ? '' : $('kodeKetua').value);
+    var k = !$('kotakKetua').hidden;
+    sambung(k ? '' : $('nama').value.trim(), $('kanal').value, k ? $('kodeKetua').value : '');
   });
   elSuara.addEventListener('click', function () { if (room) room.startAudio().then(function () { elSuara.hidden = true; }).catch(function () {}); });
   document.addEventListener('visibilitychange', function () {
@@ -366,6 +386,11 @@
     if (room) { kunciLayar(); if (terbit) room.startAudio().then(function () { elSuara.hidden = room.canPlaybackAudio; }).catch(function () { elSuara.hidden = false; }); }
   });
   window.addEventListener('pagehide', function () { putus(); });
+  // Sudah pernah di-ACC di HP ini: langsung masuk, tinggal tekan tombol untuk bicara.
+  if (LK && baca('tiket') && baca('nama') && !$('masuk').disabled) {
+    $('formMasuk').hidden = true; $('layarHt').hidden = false; ubahStatus('menyambung', 'Menyambung…');
+    sambung(baca('nama'), baca('kanal') || $('kanal').value, '');
+  }
 })();
 </script>
 </body>
