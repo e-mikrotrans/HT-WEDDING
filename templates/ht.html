@@ -21,7 +21,7 @@
   input,select{width:100%;padding:14px;border-radius:12px;border:1px solid var(--garis);background:#0e2145;color:var(--teks);font:inherit;font-size:16px;margin-bottom:14px;}
   .status{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 auto 18px;padding:8px 14px;border:1px solid var(--garis);border-radius:100px;font-size:13px;font-weight:700;max-width:100%;text-align:center;}
   .titik{width:10px;height:10px;border-radius:50%;background:var(--abu);flex-shrink:0;}
-  .status.siap .titik{background:#2BD07A;} .status.menyambung .titik{background:var(--gold);animation:kedip 1s infinite;} .status.galat .titik{background:#F0554A;}
+  .status.siap .titik{background:#2BD07A;} .status.menyambung .titik,.status.menunggu .titik{background:var(--gold);animation:kedip 1s infinite;} .status.galat .titik{background:#F0554A;}
   @keyframes kedip{50%{opacity:.25;}}
   .ptt{display:flex;align-items:center;justify-content:center;width:min(74vw,290px);height:min(74vw,290px);margin:6px auto 18px;border-radius:50%;border:6px solid var(--gold2);
        background:radial-gradient(circle at 50% 38%,#1c3a6e,#0e2145);color:var(--teks);font-family:inherit;font-weight:800;font-size:clamp(15px,4.6vw,20px);letter-spacing:.04em;text-align:center;padding:18px;
@@ -41,7 +41,7 @@
 <div class="wadah">
   <div class="kepala"><h1>{{ event }}</h1><div class="sub" id="sub">HT panitia</div></div>
   <div class="garis"></div>
-  {% if not aktif %}<div class="info">Layanan belum diaktifkan oleh admin (kunci LiveKit atau kode akses belum diisi di server).</div>{% endif %}
+  {% if not aktif %}<div class="info">Layanan belum diaktifkan oleh admin (kunci LiveKit atau kode admin belum diisi di server).</div>{% endif %}
 
   <!-- Layar masuk -->
   <form id="formMasuk" autocomplete="off">
@@ -49,8 +49,7 @@
     <input id="nama" maxlength="30" placeholder="mis. Budi (Katering)" required>
     <label for="kanal">Kanal</label>
     <select id="kanal">{% for k in kanal %}<option value="{{ k }}">{{ k }}</option>{% endfor %}</select>
-    <label for="kode">Kode akses</label>
-    <input id="kode" type="password" inputmode="text" placeholder="Dari koordinator acara" required>
+    <div class="catatan" style="margin:0 0 14px;text-align:left">Setelah masuk, tunggu admin menyetujui (ACC) kamu sebelum bisa bicara dan mendengar.</div>
     <div class="pesan" id="galatMasuk" hidden></div>
     <button class="tombol" id="masuk" type="submit" {% if not aktif %}disabled{% endif %}>Masuk HT</button>
   </form>
@@ -75,29 +74,31 @@
   var $ = function (id) { return document.getElementById(id); };
   var elStatus = $('status'), elStatusTeks = $('statusTeks'), elPtt = $('ptt'), elLabel = $('pttLabel'), elDengar = $('dengar'),
       elGalat = $('galat'), elSuara = $('suara'), elAudio = $('audio'), elSub = $('sub');
-  var room = null, track = null, layar = null, sedangBicara = false, antrean = Promise.resolve(), jumlah = 0, kanalKini = '';
+  var room = null, track = null, layar = null, sedangBicara = false, antrean = Promise.resolve(), jumlah = 0, kanalKini = '', terbit = false, sibuk = false;
 
   function simpan(k, v) { try { localStorage.setItem('htw_' + k, v); } catch (e) {} }
   function baca(k) { try { return localStorage.getItem('htw_' + k) || ''; } catch (e) { return ''; } }
-  $('nama').value = baca('nama'); $('kode').value = baca('kode');
+  try { localStorage.removeItem('htw_kode'); } catch (e) {}
+  $('nama').value = baca('nama');
   if (baca('kanal')) { try { $('kanal').value = baca('kanal'); } catch (e) {} }
 
   function tampil(masuk) { $('formMasuk').hidden = !masuk; $('layarHt').hidden = masuk; if (masuk) elSub.textContent = 'HT panitia'; }
   function ubahStatus(s, teks) {
     elStatus.className = 'status ' + s; elStatusTeks.textContent = teks;
     var siap = s === 'siap'; elPtt.disabled = !siap;
-    elLabel.textContent = !siap ? 'BELUM TERSAMBUNG' : (sedangBicara ? 'MEMANCAR…' : 'TAHAN UNTUK BICARA');
+    elLabel.textContent = s === 'menunggu' ? 'MENUNGGU ACC ADMIN' : (!siap ? 'BELUM TERSAMBUNG' : (sedangBicara ? 'MEMANCAR…' : 'TAHAN UNTUK BICARA'));
   }
   function tampilGalat(teks, el) { el = el || elGalat; el.textContent = teks; el.hidden = !teks; }
+  function hitung(r) { var n = 0; r.remoteParticipants.forEach(function (p) { if (p.permissions && p.permissions.canPublish) n++; }); return n; }
   function teksSiap() { return 'Kanal ' + kanalKini + ' · ' + jumlah + ' orang lain online'; }
   function denganBatas(janji, ms) {
     var t, habis = new Promise(function (_, tolak) { t = setTimeout(function () { tolak(new Error('waktu habis')); }, ms); });
     return Promise.race([janji, habis]).then(function (v) { clearTimeout(t); return v; }, function (e) { clearTimeout(t); throw e; });
   }
-  function ambilToken(nama, kode, kanal) {
+  function ambilToken(nama, kanal) {
     var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 10000);
     return fetch('/token', { method: 'POST', cache: 'no-store', signal: ctl.signal, headers: { 'Content-Type': 'application/json' },
-                             body: JSON.stringify({ nama: nama, kode: kode, kanal: kanal }) })
+                             body: JSON.stringify({ nama: nama, kanal: kanal }) })
       .then(function (res) {
         return res.json().catch(function () { throw new Error('server membalas tidak valid (HTTP ' + res.status + ')'); })
           .then(function (d) { if (!res.ok || !d.token || !d.url) throw new Error(d.galat || ('gagal (HTTP ' + res.status + ')')); return d; });
@@ -107,7 +108,6 @@
     var n = e && e.name, msg = (e && e.message) || 'tidak diketahui';
     if (n === 'NotAllowedError' || n === 'SecurityError') return 'Izin mikrofon ditolak. Izinkan mikrofon di pengaturan browser, lalu coba lagi.';
     if (n === 'NotFoundError') return 'Mikrofon tidak ditemukan di perangkat ini.';
-    if (msg === 'kode salah') return 'Kode akses salah.';
     if (msg === 'waktu habis') return 'Koneksi terlalu lambat. Periksa sinyal, lalu coba lagi.';
     var l = { token: 'masuk', mikrofon: 'membuka mikrofon', livekit: 'menyambung ke server suara', publikasi: 'mengaktifkan mikrofon' };
     return 'Gagal ' + (l[langkah] || 'tersambung') + ': ' + String(msg).slice(0, 120);
@@ -137,7 +137,7 @@
       navigator.mediaSession.setActionHandler('pause', null); navigator.mediaSession.setActionHandler('stop', null); } catch (e) {}
   }
   function putus() {
-    sedangBicara = false; elPtt.classList.remove('bicara');
+    sedangBicara = false; elPtt.classList.remove('bicara'); terbit = false; sibuk = false;
     try { if (track) track.stop(); } catch (e) {}
     track = null; var r = room, p = Promise.resolve(); room = null;
     if (r) { try { r.removeAllListeners(); } catch (e) {} p = Promise.resolve(r.disconnect()).catch(function () {}); }
@@ -145,11 +145,33 @@
     return p.then(lepasLayar);
   }
 
-  function sambung(nama, kode, kanal) {
+  function tunggu() { terbit = false; ubahStatus('menunggu', 'Menunggu ACC admin…'); }
+
+  // Dipanggil saat admin sudah memberi izin bicara; aman dipanggil berulang.
+  function terbitkan(r) {
+    if (terbit || sibuk || room !== r) return Promise.resolve();
+    sibuk = true;
+    var ada = track && track.mediaStreamTrack && track.mediaStreamTrack.readyState !== 'ended';
+    var siapTrack = ada ? Promise.resolve(track)
+      : LK.createLocalAudioTrack({ echoCancellation: true, noiseSuppression: true, autoGainControl: true })
+          .then(function (t) { track = t; return t.mute().then(function () { return t; }); });
+    return siapTrack
+      .then(function (t) { return denganBatas(r.localParticipant.publishTrack(t, { source: LK.Track.Source.Microphone }), 15000); })
+      .then(function () { if (room !== r) return; terbit = true; return r.startAudio().catch(function () { elSuara.hidden = false; }); })
+      .then(function () {
+        if (room !== r) return;
+        elSuara.hidden = r.canPlaybackAudio; jumlah = hitung(r);
+        ubahStatus('siap', teksSiap()); mediaAktif();
+      })
+      .catch(function (e) { if (room === r) { ubahStatus('galat', 'Gagal mengaktifkan mikrofon'); tampilGalat(pesanGalat(e, 'publikasi')); } })
+      .then(function () { sibuk = false; });
+  }
+
+  function sambung(nama, kanal) {
     if (!LK) { tampilGalat('Pustaka suara gagal dimuat. Periksa internet, lalu muat ulang halaman.', $('galatMasuk')); return; }
     tampilGalat('', $('galatMasuk')); tampilGalat(''); $('masuk').disabled = true;
     var langkah = 'token';
-    ambilToken(nama, kode, kanal).then(function (d) {
+    ambilToken(nama, kanal).then(function (d) {
       kanalKini = d.kanal; tampil(false); elSub.textContent = nama + ' · ' + kanalKini; ubahStatus('menyambung', 'Menyambung…');
       langkah = 'mikrofon';
       return LK.createLocalAudioTrack({ echoCancellation: true, noiseSuppression: true, autoGainControl: true })
@@ -162,21 +184,28 @@
              var n = lst.filter(function (p) { return !p.isLocal; }).map(function (p) { return p.name || 'Panitia'; });
              elDengar.textContent = n.length ? 'Bicara: ' + n.join(', ') : ' ';
            })
-           .on(LK.RoomEvent.ParticipantConnected, function () { jumlah = r.remoteParticipants.size; if (room === r) elStatusTeks.textContent = teksSiap(); })
-           .on(LK.RoomEvent.ParticipantDisconnected, function () { jumlah = r.remoteParticipants.size; if (room === r) elStatusTeks.textContent = teksSiap(); })
+           .on(LK.RoomEvent.ParticipantConnected, function () { jumlah = hitung(r); if (room === r && terbit) elStatusTeks.textContent = teksSiap(); })
+           .on(LK.RoomEvent.ParticipantDisconnected, function () { jumlah = hitung(r); if (room === r && terbit) elStatusTeks.textContent = teksSiap(); })
+           .on(LK.RoomEvent.ParticipantPermissionsChanged, function (prev, p) {
+             if (room !== r) return;
+             if (p && p.isLocal) {
+               if (p.permissions && p.permissions.canPublish) { tampilGalat(''); terbitkan(r); }
+               else if (terbit) { selesaiBicara(); elDengar.innerHTML = '&nbsp;'; elAudio.replaceChildren(); tunggu(); }
+             } else { jumlah = hitung(r); if (terbit) elStatusTeks.textContent = teksSiap(); }
+           })
            .on(LK.RoomEvent.AudioPlaybackStatusChanged, function () { elSuara.hidden = r.canPlaybackAudio; })
            .on(LK.RoomEvent.Reconnecting, function () { ubahStatus('menyambung', 'Menyambung ulang…'); })
-           .on(LK.RoomEvent.Reconnected, function () { ubahStatus('siap', teksSiap()); })
+           .on(LK.RoomEvent.Reconnected, function () { if (terbit) ubahStatus('siap', teksSiap()); else tunggu(); })
            .on(LK.RoomEvent.Disconnected, function () { selesaiBicara(); if (room === r) ubahStatus('putus', 'Terputus'); });
           langkah = 'livekit'; return denganBatas(r.connect(d.url, d.token), 15000);
-        })
-        .then(function () { langkah = 'publikasi'; return denganBatas(room.localParticipant.publishTrack(track, { source: LK.Track.Source.Microphone }), 15000); });
-    }).then(function () { return room.startAudio().catch(function () { elSuara.hidden = false; }); })
-      .then(function () {
-        simpan('nama', nama); simpan('kode', kode); simpan('kanal', kanal);
-        elSuara.hidden = room.canPlaybackAudio; jumlah = room.remoteParticipants.size;
-        ubahStatus('siap', teksSiap()); mediaAktif(); return kunciLayar();
+        });
+    }).then(function () {
+        simpan('nama', nama); simpan('kanal', kanal);
+        var izin = room.localParticipant.permissions;
+        if (izin && izin.canPublish) return terbitkan(room);
+        tunggu();
       })
+      .then(function () { if (room) return kunciLayar(); })
       .catch(function (e) {
         return putus().then(function () {
           var teks = pesanGalat(e, langkah);
@@ -189,13 +218,13 @@
 
   $('formMasuk').addEventListener('submit', function (e) {
     e.preventDefault();
-    sambung($('nama').value.trim(), $('kode').value, $('kanal').value);
+    sambung($('nama').value.trim(), $('kanal').value);
   });
   $('ganti').addEventListener('click', function () { putus().then(function () { tampil(true); }); });
   elSuara.addEventListener('click', function () { if (room) room.startAudio().then(function () { elSuara.hidden = true; }).catch(function () {}); });
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) { selesaiBicara(); return; }
-    if (room) { kunciLayar(); room.startAudio().then(function () { elSuara.hidden = room.canPlaybackAudio; }).catch(function () { elSuara.hidden = false; }); }
+    if (room) { kunciLayar(); if (terbit) room.startAudio().then(function () { elSuara.hidden = room.canPlaybackAudio; }).catch(function () { elSuara.hidden = false; }); }
   });
   window.addEventListener('pagehide', function () { putus(); });
 })();

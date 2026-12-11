@@ -2,13 +2,15 @@
 HT Wedding - walkie-talkie (push-to-talk) untuk panitia acara pernikahan.
 
 Suara lewat LiveKit Cloud (WebRTC). Tahan tombol = bicara, lepas = mendengar.
-Tanpa database, tanpa akun: panitia masuk dengan link + kode akses acara.
+Tanpa database dan tanpa kode untuk panitia: siapa pun yang punya link boleh MASUK,
+tetapi baru bisa bicara dan mendengar setelah di-ACC admin lewat halaman /admin.
+Status ACC disimpan di LiveKit sendiri (izin peserta), jadi tidak perlu database.
 
 Env var (semua di server/Vercel, jangan di git):
     LIVEKIT_URL         wss://NAMA-PROYEK.livekit.cloud
     LIVEKIT_API_KEY     diawali "API..."
     LIVEKIT_API_SECRET  rahasia penuh
-    KODE_AKSES          kode masuk panitia (wajib, min. 6 karakter)
+    ADMIN_KODE          kode halaman /admin, hanya untuk admin (wajib, min. 8 karakter)
     EVENT_NAMA          judul di layar (opsional)
     EVENT_ID            awalan nama ruang, huruf kecil tanpa spasi (opsional)
     KANAL               daftar kanal dipisah koma (opsional)
@@ -21,6 +23,9 @@ import os
 import re
 import secrets
 import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 from flask import Flask, jsonify, render_template, request
 
@@ -30,7 +35,11 @@ TTL_DETIK = 12 * 3600
 KANAL_BAWAAN = "Umum,MC,Katering,Dekorasi,Keamanan,Koordinator"
 _TAHAN = {"Cache-Control": "no-store"}
 _PERCOBAAN = {}  # ip -> [waktu, ...]; pembatas kasar (per instance serverless)
+_GAGAL_ADMIN = {}  # ip -> [waktu kode admin salah, ...]
 BATAS_PERCOBAAN, JENDELA_DETIK = 10, 60
+BATAS_GAGAL_ADMIN = 8
+MIN_KODE_ADMIN = 8
+TIMEOUT_LK = 8
 
 
 def _env(nama, bawaan=""):
@@ -41,6 +50,10 @@ def konfigurasi():
     """(url, kunci, rahasia) atau None kalau belum lengkap."""
     url, kunci, rahasia = _env("LIVEKIT_URL"), _env("LIVEKIT_API_KEY"), _env("LIVEKIT_API_SECRET")
     return (url, kunci, rahasia) if url and kunci and rahasia else None
+
+
+def layanan_aktif():
+    return konfigurasi() is not None and len(_env("ADMIN_KODE")) >= MIN_KODE_ADMIN
 
 
 def daftar_kanal():
@@ -60,23 +73,66 @@ def nama_ruang(kanal):
     return f"{_slug(_env('EVENT_ID', 'wedding'))}-{_slug(kanal)}"
 
 
+def peta_ruang():
+    """nama ruang -> nama kanal (hanya ruang milik acara ini)."""
+    return {nama_ruang(k): k for k in daftar_kanal()}
+
+
 def _b64(data):
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
-def buat_token(kunci, rahasia, identitas, nama, ruang, ttl=TTL_DETIK):
-    """JWT akses LiveKit (HS256): masuk satu ruang, hanya boleh memancar dari mikrofon."""
+def _jwt(kunci, rahasia, identitas, nama, video, ttl):
     sekarang = int(time.time())
-    muatan = {
-        "iss": kunci, "sub": identitas, "jti": identitas, "name": nama,
-        "nbf": sekarang - 10, "exp": sekarang + ttl,
-        "video": {"roomJoin": True, "room": ruang, "canPublish": True, "canSubscribe": True,
-                  "canPublishData": False, "canPublishSources": ["microphone"]},
-    }
+    muatan = {"iss": kunci, "sub": identitas, "jti": identitas, "name": nama,
+              "nbf": sekarang - 10, "exp": sekarang + ttl, "video": video}
     isi = (_b64(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode()) + "."
            + _b64(json.dumps(muatan, separators=(",", ":"), ensure_ascii=False).encode()))
     tanda = hmac.new(rahasia.encode(), isi.encode(), hashlib.sha256).digest()
     return isi + "." + _b64(tanda)
+
+
+def buat_token(kunci, rahasia, identitas, nama, ruang, ttl=TTL_DETIK):
+    """JWT peserta: boleh masuk satu ruang, tetapi BELUM boleh bicara/mendengar (menunggu ACC admin)."""
+    return _jwt(kunci, rahasia, identitas, nama,
+                {"roomJoin": True, "room": ruang, "canPublish": False, "canSubscribe": False,
+                 "canPublishData": False, "canPublishSources": ["microphone"]}, ttl)
+
+
+def buat_token_admin(kunci, rahasia, ruang, ttl=60):
+    """JWT singkat untuk memanggil API server LiveKit (daftar peserta, ACC, keluarkan)."""
+    return _jwt(kunci, rahasia, "admin-ht", "admin-ht", {"roomAdmin": True, "room": ruang}, ttl)
+
+
+class GalatLiveKit(Exception):
+    def __init__(self, status, pesan):
+        super().__init__(pesan)
+        self.status = status
+
+
+def _http_livekit(url_wss):
+    return re.sub(r"^ws", "http", url_wss.rstrip("/"), count=1)
+
+
+def panggil_livekit(metode, ruang, badan):
+    """Panggil RoomService LiveKit (Twirp JSON). Mengembalikan dict; GalatLiveKit bila gagal."""
+    url, kunci, rahasia = konfigurasi()
+    req = urllib.request.Request(
+        f"{_http_livekit(url)}/twirp/livekit.RoomService/{metode}",
+        data=json.dumps(badan).encode(), method="POST",
+        headers={"Content-Type": "application/json",
+                 "Authorization": "Bearer " + buat_token_admin(kunci, rahasia, ruang)})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_LK) as res:
+            return json.loads(res.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            pesan = (json.loads(e.read().decode()) or {}).get("msg") or e.reason
+        except Exception:  # noqa: BLE001 - badan galat tidak penting
+            pesan = e.reason
+        raise GalatLiveKit(e.code, str(pesan)[:120]) from e
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+        raise GalatLiveKit(0, "tidak bisa menghubungi server suara") from e
 
 
 def _terlalu_sering(ip):
@@ -89,6 +145,18 @@ def _terlalu_sering(ip):
     return len(catatan) > BATAS_PERCOBAAN
 
 
+def _admin_terkunci(ip):
+    sekarang = time.time()
+    return len([t for t in _GAGAL_ADMIN.get(ip, []) if sekarang - t < JENDELA_DETIK * 5]) >= BATAS_GAGAL_ADMIN
+
+
+def _catat_gagal_admin(ip):
+    sekarang = time.time()
+    _GAGAL_ADMIN[ip] = [t for t in _GAGAL_ADMIN.get(ip, []) if sekarang - t < JENDELA_DETIK * 5] + [sekarang]
+    if len(_GAGAL_ADMIN) > 2000:
+        _GAGAL_ADMIN.clear()
+
+
 def _ip():
     return (request.headers.get("x-forwarded-for") or request.remote_addr or "?").split(",")[0].strip()
 
@@ -96,22 +164,19 @@ def _ip():
 @app.route("/")
 def beranda():
     return render_template("ht.html", event=_env("EVENT_NAMA", "HT Wedding"), kanal=daftar_kanal(),
-                           aktif=konfigurasi() is not None and len(_env("KODE_AKSES")) >= 6)
+                           aktif=layanan_aktif())
 
 
 @app.route("/token", methods=["POST"])
 def token():
-    kode = _env("KODE_AKSES")
     cfg = konfigurasi()
-    if cfg is None or len(kode) < 6:
+    if not layanan_aktif():
         return jsonify({"galat": "layanan belum diaktifkan"}), 503, _TAHAN
     if _terlalu_sering(_ip()):
         return jsonify({"galat": "terlalu banyak percobaan, tunggu 1 menit"}), 429, _TAHAN
     d = request.get_json(silent=True) or {}
     nama = re.sub(r"\s+", " ", str(d.get("nama") or "")).strip()[:30]
     kanal = str(d.get("kanal") or "")
-    if not hmac.compare_digest(str(d.get("kode") or "").encode(), kode.encode()):
-        return jsonify({"galat": "kode salah"}), 403, _TAHAN
     if not nama:
         return jsonify({"galat": "nama wajib diisi"}), 400, _TAHAN
     if kanal not in daftar_kanal():
@@ -120,6 +185,104 @@ def token():
     identitas = f"{_slug(nama)}-{secrets.token_hex(3)}"
     return jsonify({"token": buat_token(kunci, rahasia, identitas, nama, nama_ruang(kanal)),
                     "url": url, "kanal": kanal}), 200, _TAHAN
+
+
+# ---------------------------------------------------------------- admin (ACC)
+
+@app.route("/admin")
+def halaman_admin():
+    return render_template("admin.html", event=_env("EVENT_NAMA", "HT Wedding"), aktif=layanan_aktif())
+
+
+def _cek_admin():
+    """None bila admin sah; kalau tidak, (respons, status)."""
+    if not layanan_aktif():
+        return jsonify({"galat": "layanan belum diaktifkan"}), 503, _TAHAN
+    ip = _ip()
+    if _admin_terkunci(ip):
+        return jsonify({"galat": "terlalu banyak salah, tunggu beberapa menit"}), 429, _TAHAN
+    d = request.get_json(silent=True) or {}
+    if not hmac.compare_digest(str(d.get("kode") or "").encode(), _env("ADMIN_KODE").encode()):
+        _catat_gagal_admin(ip)
+        return jsonify({"galat": "kode admin salah"}), 403, _TAHAN
+    return None
+
+
+def _izin_peserta(p):
+    izin = p.get("permission") or {}
+    return bool(izin.get("canPublish", izin.get("can_publish", False)))
+
+
+def _ruang_sah(ruang):
+    return ruang if ruang in peta_ruang() else None
+
+
+@app.route("/admin/api/daftar", methods=["POST"])
+def admin_daftar():
+    tolak = _cek_admin()
+    if tolak:
+        return tolak
+    peta = peta_ruang()
+
+    def satu(ruang):
+        try:
+            hasil = panggil_livekit("ListParticipants", ruang, {"room": ruang})
+        except GalatLiveKit as e:
+            if e.status == 404:
+                return ruang, []
+            raise
+        return ruang, hasil.get("participants") or []
+
+    try:
+        with ThreadPoolExecutor(max_workers=len(peta)) as kolam:
+            semua = list(kolam.map(satu, peta))
+    except GalatLiveKit as e:
+        return jsonify({"galat": f"LiveKit: {e}"}), 502, _TAHAN
+    orang = []
+    for ruang, daftar in semua:
+        for p in daftar:
+            if not p.get("identity") or p.get("identity") == "admin-ht":
+                continue
+            orang.append({"identitas": str(p["identity"]), "nama": str(p.get("name") or p["identity"])[:30],
+                          "kanal": peta[ruang], "ruang": ruang, "izin": _izin_peserta(p)})
+    orang.sort(key=lambda o: (o["izin"], o["kanal"], o["nama"].lower()))
+    return jsonify({"orang": orang}), 200, _TAHAN
+
+
+@app.route("/admin/api/izin", methods=["POST"])
+def admin_izin():
+    tolak = _cek_admin()
+    if tolak:
+        return tolak
+    d = request.get_json(silent=True) or {}
+    ruang, identitas = _ruang_sah(str(d.get("ruang") or "")), str(d.get("identitas") or "")[:80]
+    if not ruang or not identitas:
+        return jsonify({"galat": "data tidak lengkap"}), 400, _TAHAN
+    boleh = bool(d.get("boleh"))
+    izin = {"can_subscribe": boleh, "can_publish": boleh, "can_publish_data": False}
+    if boleh:
+        izin["can_publish_sources"] = ["MICROPHONE"]
+    try:
+        panggil_livekit("UpdateParticipant", ruang, {"room": ruang, "identity": identitas, "permission": izin})
+    except GalatLiveKit as e:
+        return jsonify({"galat": f"LiveKit: {e}"}), (404 if e.status == 404 else 502), _TAHAN
+    return jsonify({"ok": True}), 200, _TAHAN
+
+
+@app.route("/admin/api/keluarkan", methods=["POST"])
+def admin_keluarkan():
+    tolak = _cek_admin()
+    if tolak:
+        return tolak
+    d = request.get_json(silent=True) or {}
+    ruang, identitas = _ruang_sah(str(d.get("ruang") or "")), str(d.get("identitas") or "")[:80]
+    if not ruang or not identitas:
+        return jsonify({"galat": "data tidak lengkap"}), 400, _TAHAN
+    try:
+        panggil_livekit("RemoveParticipant", ruang, {"room": ruang, "identity": identitas})
+    except GalatLiveKit as e:
+        return jsonify({"galat": f"LiveKit: {e}"}), (404 if e.status == 404 else 502), _TAHAN
+    return jsonify({"ok": True}), 200, _TAHAN
 
 
 @app.route("/manifest.json")
