@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{ event }}</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/ikon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0A192F">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{--navy:#0A192F;--gold:#D4AF37;--gold2:#B08D57;--teks:#E8EDF5;--abu:#8D9AAE;--garis:#22355a;}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;background:var(--navy);color:var(--teks);font-family:'Plus Jakarta Sans',system-ui,sans-serif;}
+  body{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;}
+  .wadah{width:100%;max-width:520px;margin:0 auto;padding:0 18px 28px;flex:1 0 auto;overflow-wrap:anywhere;}
+  .kepala{padding:22px 0 14px;} .kepala h1{font-size:clamp(18px,5.4vw,23px);font-weight:800;margin:0;line-height:1.25;}
+  .kepala .sub{font-size:12.5px;color:var(--abu);margin-top:4px;}
+  .garis{height:1px;background:var(--garis);margin-bottom:18px;}
+  label{display:block;font-size:12.5px;font-weight:700;color:var(--abu);margin:0 0 6px;}
+  input,select{width:100%;padding:14px;border-radius:12px;border:1px solid var(--garis);background:#0e2145;color:var(--teks);font:inherit;font-size:16px;margin-bottom:14px;}
+  .status{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 auto 18px;padding:8px 14px;border:1px solid var(--garis);border-radius:100px;font-size:13px;font-weight:700;max-width:100%;text-align:center;}
+  .titik{width:10px;height:10px;border-radius:50%;background:var(--abu);flex-shrink:0;}
+  .status.siap .titik{background:#2BD07A;} .status.menyambung .titik{background:var(--gold);animation:kedip 1s infinite;} .status.galat .titik{background:#F0554A;}
+  @keyframes kedip{50%{opacity:.25;}}
+  .ptt{display:flex;align-items:center;justify-content:center;width:min(74vw,290px);height:min(74vw,290px);margin:6px auto 18px;border-radius:50%;border:6px solid var(--gold2);
+       background:radial-gradient(circle at 50% 38%,#1c3a6e,#0e2145);color:var(--teks);font-family:inherit;font-weight:800;font-size:clamp(15px,4.6vw,20px);letter-spacing:.04em;text-align:center;padding:18px;
+       cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:none;box-shadow:0 12px 40px rgba(0,0,0,.45);transition:transform .08s,background .15s,border-color .15s;}
+  .ptt:disabled{opacity:.45;cursor:not-allowed;border-color:var(--garis);}
+  .ptt.bicara{transform:scale(.96);border-color:var(--gold);background:radial-gradient(circle at 50% 38%,#8a6d12,#5b4709);}
+  .dengar{min-height:22px;text-align:center;font-size:13.5px;color:var(--gold);font-weight:700;margin:0 0 14px;}
+  .pesan{margin:0 0 14px;padding:12px 14px;border-radius:11px;font-size:13.5px;background:#3a1a17;color:#FFB4AB;}
+  .info{margin:0 0 14px;padding:12px 14px;border-radius:11px;font-size:13.5px;background:#2a2410;color:#F3D77A;}
+  .tombol{display:block;width:100%;padding:15px;border:none;border-radius:12px;background:var(--gold);color:var(--navy);font-size:15px;font-weight:800;font-family:inherit;cursor:pointer;text-align:center;margin-bottom:10px;}
+  .tombol:disabled{opacity:.5;cursor:not-allowed;} .tombol.sekunder{background:transparent;color:var(--teks);border:1px solid var(--garis);}
+  .catatan{font-size:12px;color:var(--abu);text-align:center;line-height:1.5;margin-top:6px;}
+  [hidden]{display:none !important;}
+</style>
+</head>
+<body>
+<div class="wadah">
+  <div class="kepala"><h1>{{ event }}</h1><div class="sub" id="sub">HT panitia</div></div>
+  <div class="garis"></div>
+  {% if not aktif %}<div class="info">Layanan belum diaktifkan oleh admin (kunci LiveKit atau kode akses belum diisi di server).</div>{% endif %}
+
+  <!-- Layar masuk -->
+  <form id="formMasuk" autocomplete="off">
+    <label for="nama">Nama</label>
+    <input id="nama" maxlength="30" placeholder="mis. Budi (Katering)" required>
+    <label for="kanal">Kanal</label>
+    <select id="kanal">{% for k in kanal %}<option value="{{ k }}">{{ k }}</option>{% endfor %}</select>
+    <label for="kode">Kode akses</label>
+    <input id="kode" type="password" inputmode="text" placeholder="Dari koordinator acara" required>
+    <div class="pesan" id="galatMasuk" hidden></div>
+    <button class="tombol" id="masuk" type="submit" {% if not aktif %}disabled{% endif %}>Masuk HT</button>
+  </form>
+
+  <!-- Layar HT -->
+  <div id="layarHt" hidden>
+    <div class="status" id="status" role="status"><span class="titik" aria-hidden="true"></span><span id="statusTeks">Belum tersambung</span></div>
+    <button type="button" class="ptt" id="ptt" disabled aria-pressed="false"><span id="pttLabel">BELUM TERSAMBUNG</span></button>
+    <p class="dengar" id="dengar" aria-live="polite">&nbsp;</p>
+    <div class="pesan" id="galat" hidden></div>
+    <button type="button" class="tombol sekunder" id="suara" hidden>Ketuk untuk mengaktifkan suara</button>
+    <button type="button" class="tombol sekunder" id="ganti">Ganti kanal / keluar</button>
+    <div class="catatan">Tahan tombol besar untuk bicara, lepas untuk mendengar.<br>Biarkan layar menyala dan jangan tutup halaman ini selama acara.</div>
+  </div>
+  <div id="audio" aria-hidden="true" style="display:none"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/livekit-client@2.26.1/dist/livekit-client.umd.js"></script>
+<script>
+(function () {
+  var LK = window.LivekitClient;
+  var $ = function (id) { return document.getElementById(id); };
+  var elStatus = $('status'), elStatusTeks = $('statusTeks'), elPtt = $('ptt'), elLabel = $('pttLabel'), elDengar = $('dengar'),
+      elGalat = $('galat'), elSuara = $('suara'), elAudio = $('audio'), elSub = $('sub');
+  var room = null, track = null, layar = null, sedangBicara = false, antrean = Promise.resolve(), jumlah = 0, kanalKini = '';
+
+  function simpan(k, v) { try { localStorage.setItem('htw_' + k, v); } catch (e) {} }
+  function baca(k) { try { return localStorage.getItem('htw_' + k) || ''; } catch (e) { return ''; } }
+  $('nama').value = baca('nama'); $('kode').value = baca('kode');
+  if (baca('kanal')) { try { $('kanal').value = baca('kanal'); } catch (e) {} }
+
+  function tampil(masuk) { $('formMasuk').hidden = !masuk; $('layarHt').hidden = masuk; if (masuk) elSub.textContent = 'HT panitia'; }
+  function ubahStatus(s, teks) {
+    elStatus.className = 'status ' + s; elStatusTeks.textContent = teks;
+    var siap = s === 'siap'; elPtt.disabled = !siap;
+    elLabel.textContent = !siap ? 'BELUM TERSAMBUNG' : (sedangBicara ? 'MEMANCAR…' : 'TAHAN UNTUK BICARA');
+  }
+  function tampilGalat(teks, el) { el = el || elGalat; el.textContent = teks; el.hidden = !teks; }
+  function teksSiap() { return 'Kanal ' + kanalKini + ' · ' + jumlah + ' orang lain online'; }
+  function denganBatas(janji, ms) {
+    var t, habis = new Promise(function (_, tolak) { t = setTimeout(function () { tolak(new Error('waktu habis')); }, ms); });
+    return Promise.race([janji, habis]).then(function (v) { clearTimeout(t); return v; }, function (e) { clearTimeout(t); throw e; });
+  }
+  function ambilToken(nama, kode, kanal) {
+    var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 10000);
+    return fetch('/token', { method: 'POST', cache: 'no-store', signal: ctl.signal, headers: { 'Content-Type': 'application/json' },
+                             body: JSON.stringify({ nama: nama, kode: kode, kanal: kanal }) })
+      .then(function (res) {
+        return res.json().catch(function () { throw new Error('server membalas tidak valid (HTTP ' + res.status + ')'); })
+          .then(function (d) { if (!res.ok || !d.token || !d.url) throw new Error(d.galat || ('gagal (HTTP ' + res.status + ')')); return d; });
+      }).finally(function () { clearTimeout(t); });
+  }
+  function pesanGalat(e, langkah) {
+    var n = e && e.name, msg = (e && e.message) || 'tidak diketahui';
+    if (n === 'NotAllowedError' || n === 'SecurityError') return 'Izin mikrofon ditolak. Izinkan mikrofon di pengaturan browser, lalu coba lagi.';
+    if (n === 'NotFoundError') return 'Mikrofon tidak ditemukan di perangkat ini.';
+    if (msg === 'kode salah') return 'Kode akses salah.';
+    if (msg === 'waktu habis') return 'Koneksi terlalu lambat. Periksa sinyal, lalu coba lagi.';
+    var l = { token: 'masuk', mikrofon: 'membuka mikrofon', livekit: 'menyambung ke server suara', publikasi: 'mengaktifkan mikrofon' };
+    return 'Gagal ' + (l[langkah] || 'tersambung') + ': ' + String(msg).slice(0, 120);
+  }
+
+  function atur(bisu) { antrean = antrean.then(function () { if (!track) return; return bisu ? track.mute() : track.unmute(); }).catch(function () {}); }
+  function mulaiBicara() { if (sedangBicara || !track) return; sedangBicara = true; elPtt.classList.add('bicara'); elPtt.setAttribute('aria-pressed', 'true'); elLabel.textContent = 'MEMANCAR…'; atur(false); }
+  function selesaiBicara() { if (!sedangBicara) return; sedangBicara = false; elPtt.classList.remove('bicara'); elPtt.setAttribute('aria-pressed', 'false'); if (!elPtt.disabled) elLabel.textContent = 'TAHAN UNTUK BICARA'; atur(true); }
+  elPtt.addEventListener('pointerdown', function (e) { try { elPtt.setPointerCapture(e.pointerId); } catch (x) {} mulaiBicara(); });
+  elPtt.addEventListener('pointerup', selesaiBicara); elPtt.addEventListener('pointercancel', selesaiBicara); elPtt.addEventListener('lostpointercapture', selesaiBicara);
+  elPtt.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  elPtt.addEventListener('keydown', function (e) { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); mulaiBicara(); } });
+  elPtt.addEventListener('keyup', function (e) { if (e.key === ' ' || e.key === 'Enter') selesaiBicara(); });
+
+  function kunciLayar() {
+    try { if ('wakeLock' in navigator && !layar) return navigator.wakeLock.request('screen').then(function (l) { layar = l; l.addEventListener('release', function () { layar = null; }); }).catch(function () { layar = null; }); } catch (e) { layar = null; }
+    return Promise.resolve();
+  }
+  function lepasLayar() { var l = layar; layar = null; return l ? l.release().catch(function () {}) : Promise.resolve(); }
+  function mediaAktif() {
+    try { if (!('mediaSession' in navigator)) return; navigator.mediaSession.metadata = new MediaMetadata({ title: 'HT aktif', artist: document.title });
+      navigator.mediaSession.playbackState = 'playing'; var t = function () { navigator.mediaSession.playbackState = 'playing'; };
+      navigator.mediaSession.setActionHandler('pause', t); navigator.mediaSession.setActionHandler('stop', t); } catch (e) {}
+  }
+  function mediaMati() {
+    try { if (!('mediaSession' in navigator)) return; navigator.mediaSession.playbackState = 'none'; navigator.mediaSession.metadata = null;
+      navigator.mediaSession.setActionHandler('pause', null); navigator.mediaSession.setActionHandler('stop', null); } catch (e) {}
+  }
+  function putus() {
+    sedangBicara = false; elPtt.classList.remove('bicara');
+    try { if (track) track.stop(); } catch (e) {}
+    track = null; var r = room, p = Promise.resolve(); room = null;
+    if (r) { try { r.removeAllListeners(); } catch (e) {} p = Promise.resolve(r.disconnect()).catch(function () {}); }
+    elAudio.replaceChildren(); jumlah = 0; elDengar.innerHTML = '&nbsp;'; elSuara.hidden = true; mediaMati();
+    return p.then(lepasLayar);
+  }
+
+  function sambung(nama, kode, kanal) {
+    if (!LK) { tampilGalat('Pustaka suara gagal dimuat. Periksa internet, lalu muat ulang halaman.', $('galatMasuk')); return; }
+    tampilGalat('', $('galatMasuk')); tampilGalat(''); $('masuk').disabled = true;
+    var langkah = 'token';
+    ambilToken(nama, kode, kanal).then(function (d) {
+      kanalKini = d.kanal; tampil(false); elSub.textContent = nama + ' · ' + kanalKini; ubahStatus('menyambung', 'Menyambung…');
+      langkah = 'mikrofon';
+      return LK.createLocalAudioTrack({ echoCancellation: true, noiseSuppression: true, autoGainControl: true })
+        .then(function (t) { track = t; return t.mute(); })
+        .then(function () {
+          room = new LK.Room({ dynacast: true }); var r = room;
+          r.on(LK.RoomEvent.TrackSubscribed, function (t) { if (t.kind === LK.Track.Kind.Audio) elAudio.appendChild(t.attach()); })
+           .on(LK.RoomEvent.TrackUnsubscribed, function (t) { t.detach().forEach(function (el) { el.remove(); }); })
+           .on(LK.RoomEvent.ActiveSpeakersChanged, function (lst) {
+             var n = lst.filter(function (p) { return !p.isLocal; }).map(function (p) { return p.name || 'Panitia'; });
+             elDengar.textContent = n.length ? 'Bicara: ' + n.join(', ') : ' ';
+           })
+           .on(LK.RoomEvent.ParticipantConnected, function () { jumlah = r.remoteParticipants.size; if (room === r) elStatusTeks.textContent = teksSiap(); })
+           .on(LK.RoomEvent.ParticipantDisconnected, function () { jumlah = r.remoteParticipants.size; if (room === r) elStatusTeks.textContent = teksSiap(); })
+           .on(LK.RoomEvent.AudioPlaybackStatusChanged, function () { elSuara.hidden = r.canPlaybackAudio; })
+           .on(LK.RoomEvent.Reconnecting, function () { ubahStatus('menyambung', 'Menyambung ulang…'); })
+           .on(LK.RoomEvent.Reconnected, function () { ubahStatus('siap', teksSiap()); })
+           .on(LK.RoomEvent.Disconnected, function () { selesaiBicara(); if (room === r) ubahStatus('putus', 'Terputus'); });
+          langkah = 'livekit'; return denganBatas(r.connect(d.url, d.token), 15000);
+        })
+        .then(function () { langkah = 'publikasi'; return denganBatas(room.localParticipant.publishTrack(track, { source: LK.Track.Source.Microphone }), 15000); });
+    }).then(function () { return room.startAudio().catch(function () { elSuara.hidden = false; }); })
+      .then(function () {
+        simpan('nama', nama); simpan('kode', kode); simpan('kanal', kanal);
+        elSuara.hidden = room.canPlaybackAudio; jumlah = room.remoteParticipants.size;
+        ubahStatus('siap', teksSiap()); mediaAktif(); return kunciLayar();
+      })
+      .catch(function (e) {
+        return putus().then(function () {
+          var teks = pesanGalat(e, langkah);
+          if (langkah === 'token') { tampil(true); tampilGalat(teks, $('galatMasuk')); }
+          else { ubahStatus('galat', 'Gagal tersambung'); tampilGalat(teks); }
+        });
+      })
+      .then(function () { $('masuk').disabled = false; });
+  }
+
+  $('formMasuk').addEventListener('submit', function (e) {
+    e.preventDefault();
+    sambung($('nama').value.trim(), $('kode').value, $('kanal').value);
+  });
+  $('ganti').addEventListener('click', function () { putus().then(function () { tampil(true); }); });
+  elSuara.addEventListener('click', function () { if (room) room.startAudio().then(function () { elSuara.hidden = true; }).catch(function () {}); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { selesaiBicara(); return; }
+    if (room) { kunciLayar(); room.startAudio().then(function () { elSuara.hidden = room.canPlaybackAudio; }).catch(function () { elSuara.hidden = false; }); }
+  });
+  window.addEventListener('pagehide', function () { putus(); });
+})();
+</script>
+</body>
+</html>
