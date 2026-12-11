@@ -25,7 +25,14 @@ r = c.get("/")
 assert r.status_code == 200 and b"Acara Uji" in r.data and b"Katering" in r.data
 assert b'id="kode"' not in r.data and b"disabled" not in r.data.split(b'id="masuk"')[1].split(b">")[0]
 assert c.get("/admin").status_code == 200 and b'id="kode"' in c.get("/admin").data
-assert c.get("/manifest.json").json["short_name"] == "HT Wedding"
+mf = c.get("/manifest.json").json
+assert mf["short_name"] == "HT Wedding" and mf["display"] == "standalone" and mf["start_url"] == "/"
+assert {"192x192", "512x512"} <= {i["sizes"] for i in mf["icons"] if i["type"] == "image/png"}
+for i in mf["icons"]:
+    assert c.get(i["src"]).status_code == 200, i["src"]
+sw = c.get("/sw.js")
+assert sw.status_code == 200 and b"fetch" in sw.data and "javascript" in sw.headers["Content-Type"]
+assert b"Klik pasang" in c.get("/").data
 assert c.get("/ikon.svg").status_code == 200
 
 # token peserta: tanpa kode, tapi BELUM boleh bicara/mendengar

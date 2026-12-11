@@ -298,9 +298,23 @@ def admin_keluarkan():
 
 @app.route("/manifest.json")
 def manifest():
-    return jsonify({"name": _env("EVENT_NAMA", "HT Wedding"), "short_name": "HT Wedding", "start_url": "/",
-                    "display": "standalone", "background_color": "#0A192F", "theme_color": "#0A192F",
-                    "icons": [{"src": "/ikon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]})
+    return jsonify({"name": _env("EVENT_NAMA", "HT Wedding"), "short_name": "HT Wedding", "id": "/", "start_url": "/",
+                    "scope": "/", "lang": "id", "display": "standalone", "orientation": "portrait",
+                    "background_color": "#0A192F", "theme_color": "#0A192F",
+                    "icons": [{"src": "/static/ikon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+                              {"src": "/static/ikon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+                              {"src": "/static/ikon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+                              {"src": "/ikon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]})
+
+
+@app.route("/sw.js")
+def service_worker():
+    """Service worker minimal (tanpa cache) supaya browser menawarkan 'Pasang di HP'."""
+    js = ("self.addEventListener('install',function(){self.skipWaiting();});\n"
+          "self.addEventListener('activate',function(e){e.waitUntil(self.clients.claim());});\n"
+          "self.addEventListener('fetch',function(){});\n")
+    return js, 200, {"Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-cache",
+                     "Service-Worker-Allowed": "/"}
 
 
 @app.route("/ikon.svg")

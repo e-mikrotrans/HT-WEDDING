@@ -7,6 +7,9 @@
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/ikon.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0A192F">
+<link rel="apple-touch-icon" href="/static/ikon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
   :root{--navy:#0A192F;--gold:#D4AF37;--gold2:#B08D57;--teks:#E8EDF5;--abu:#8D9AAE;--garis:#22355a;}
@@ -46,6 +49,11 @@
   .kartu .aksi .tombol.merah{background:transparent;color:#FFB4AB;border:1px solid #5a2a27;}
   .kosong{font-size:13px;color:var(--abu);text-align:center;padding:6px 0 14px;}
   @media (max-width:380px){.kartu{flex-direction:column;align-items:stretch;}.kartu .aksi .tombol{flex:1;}}
+  .pasang{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 16px;padding:12px 14px;border:1px solid var(--gold2);border-radius:12px;background:#10234a;}
+  .pasang .teks{flex:1 1 150px;min-width:0;font-size:12.5px;color:var(--abu);line-height:1.45;}
+  .pasang .teks b{display:block;font-size:14px;color:var(--gold);margin-bottom:2px;}
+  .pasang .tombol{flex:0 0 auto;width:auto;margin:0;padding:10px 18px;font-size:14px;}
+  .pasang .tautan{flex:1 1 100%;margin:0;text-align:left;}
   [hidden]{display:none !important;}
 </style>
 </head>
@@ -57,6 +65,11 @@
 
   <!-- Layar masuk -->
   <form id="formMasuk" autocomplete="off">
+    <div class="pasang" id="pasang" hidden>
+      <div class="teks"><b>Pasang HT di HP</b><span id="pasangPetunjuk">Buka lebih cepat dari layar utama dan tampil layar penuh.</span></div>
+      <button type="button" class="tombol" id="pasangTombol">Klik pasang</button>
+      <button type="button" class="tautan" id="pasangSudah">Sudah terpasang, jangan tampilkan lagi</button>
+    </div>
     <label for="nama">Nama</label>
     <input id="nama" maxlength="30" placeholder="mis. Budi (Katering)" required>
     <button type="button" class="tautan" id="tombolKetua">Masuk sebagai Ketua</button>
@@ -236,6 +249,28 @@
       .catch(function (e) { tampilGalat('Gagal: ' + e.message, $('galatKetua')); })
       .then(function () { b.disabled = false; muatKetua(); });
   });
+
+  // ---- ajakan "Pasang di HP": hilang selamanya setelah terpasang ----
+  var sdp = null;
+  function mode() { try { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; } catch (e) { return false; } }
+  function tandaiTerpasang() { simpan('terpasang', '1'); $('pasang').hidden = true; }
+  function dariIos() { return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  if (mode()) simpan('terpasang', '1');
+  $('pasang').hidden = !!baca('terpasang');
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); sdp = e; });
+  window.addEventListener('appinstalled', tandaiTerpasang);
+  $('pasangTombol').addEventListener('click', function () {
+    if (sdp) {
+      var e = sdp; sdp = null; e.prompt();
+      e.userChoice.then(function (h) { if (h && h.outcome === 'accepted') tandaiTerpasang(); }).catch(function () {});
+      return;
+    }
+    $('pasangPetunjuk').textContent = dariIos()
+      ? 'Ketuk ikon Bagikan (kotak dengan panah ke atas) di Safari, lalu pilih "Tambah ke Layar Utama".'
+      : 'Ketuk menu titik tiga di pojok kanan atas browser, lalu pilih "Instal aplikasi" atau "Tambahkan ke layar utama".';
+  });
+  $('pasangSudah').addEventListener('click', tandaiTerpasang);
+  try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () {}); } catch (e) {}
 
   function tunggu() { terbit = false; ubahStatus('menunggu', 'Menunggu ACC admin…'); }
 
